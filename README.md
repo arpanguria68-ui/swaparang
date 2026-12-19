@@ -68,7 +68,8 @@ How requests are handled:
   pages with [MarkItDown](https://github.com/microsoft/markitdown), tables included; a scanned page is read by
   the same OCR as images, on keys that allow images. Every page goes through the document rules below, so a
   passport or ID card on any page stops the request. Pictures, signatures and filled-in form fields are left
-  out, and the text says so. Locked or damaged PDFs, more than 100 pages or more than 6 scanned ones
+  out, and the text says so. So is text nobody can see: white on white, under a box, off the page or tiny.
+  The reader runs with no internet access, no writable disk and no special rights. Locked or damaged PDFs, more than 100 pages or more than 6 scanned ones
   (`OCR_PDF_PAGES`, `OCR_PDF_SCANS`) are refused.
 - **Images:** refused unless an admin creates a key that allows them. On a key that allows images
   and a server with the OCR sidecar (`OCR_URL`), inline images are read, classified as a document type and then cloaked, sent as text only, or blocked (see

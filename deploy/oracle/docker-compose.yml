@@ -51,6 +51,7 @@ services:
     restart: unless-stopped
     expose:
       - "8787"
+    networks: [default, ocr_private]
     environment:
       - PORT=8787
       - SWAPARANG_ALLOWED_HOSTS=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}},${SWAPARANG_OLD_DOMAIN:-}
@@ -293,6 +294,14 @@ services:
     build: ../ocr
     profiles: ["ocr"]
     restart: unless-stopped
+    # It opens other people's files: no way out to the internet, nothing to write to but memory, no special rights
+    networks: [ocr_private]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /home/ocr/.cache/Microsoft:size=16m,mode=1777 # ONNX Runtime's own notes
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # mirage (Cactus Mirage, default) or rapid (RapidOCR)
       - OCR_ENGINE=${OCR_ENGINE:-mirage}
@@ -306,6 +315,7 @@ services:
         limits:
           cpus: "${OCR_CPUS:-2}"
           memory: ${OCR_MEMORY:-2g}
+          pids: 256
 
   vllm:
     logging: *logging
@@ -404,6 +414,11 @@ services:
       resources:
         limits:
           memory: 1536m
+
+networks:
+  default:
+  ocr_private:
+    internal: true
 
 volumes:
   vllm_cache:

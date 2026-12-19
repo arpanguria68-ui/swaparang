@@ -16,7 +16,7 @@ main ones leave out, and a face finder (YuNet) looks for people.
                                                                                             | {"box": [...], "face": true}]}
                                        -> {"image": "<base64 png>"}
   POST /crop    {"image": "<base64>", "turn": 0, "boxes": [[x0, y0, x1, y1], ...]}  -> {"crops": ["<base64 png>", ...]}
-  POST /pdf     {"pdf": "<base64>"}  -> {"pages": [{"text"} | {"image"}, ...], "pictures", "forms"} (pdf_pages.py),
+  POST /pdf     {"pdf": "<base64>"}  -> {"pages": [{"text"} | {"image"}, ...], "pictures", "forms", "hidden"} (pdf_pages.py),
                                         or 422 {"reason", "error"} for a file that can't be read
   GET  /health
 

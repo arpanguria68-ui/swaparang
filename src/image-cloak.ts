@@ -76,6 +76,8 @@ export interface PdfRead {
   pictures: boolean;
   /** the file has fill-in fields, which are not in the text */
   forms: boolean;
+  /** text nobody reading the page can see was left out */
+  hidden?: boolean;
   /** why the file can't be read ("it is locked with a password") */
   refused?: string;
 }
@@ -102,11 +104,11 @@ export function ocrClientFromEnv(env: NodeJS.ProcessEnv): OcrClient | undefined 
     },
     async pdf(file) {
       const r = await fetch(`${base}/pdf`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pdf: file.toString("base64") }), signal: AbortSignal.timeout(timeout) });
-      const j = (await r.json().catch(() => ({}))) as { pages?: Array<{ text?: string; image?: string }>; pictures?: boolean; forms?: boolean; reason?: string; error?: string };
+      const j = (await r.json().catch(() => ({}))) as { pages?: Array<{ text?: string; image?: string }>; pictures?: boolean; forms?: boolean; hidden?: boolean; reason?: string; error?: string };
       if (r.status === 422 && j.reason) return { pages: [], pictures: false, forms: false, refused: String(j.error) };
       if (r.status === 413) return { pages: [], pictures: false, forms: false, refused: "it is too large" };
       if (!r.ok || !Array.isArray(j.pages)) throw new Error("this OCR service can't read PDFs, update it");
-      return { pages: j.pages.map((p) => (p.image ? { image: Buffer.from(p.image, "base64") } : { text: String(p.text ?? "") })), pictures: !!j.pictures, forms: !!j.forms };
+      return { pages: j.pages.map((p) => (p.image ? { image: Buffer.from(p.image, "base64") } : { text: String(p.text ?? "") })), pictures: !!j.pictures, forms: !!j.forms, hidden: !!j.hidden };
     },
     async render(image, edits, turn = 0, blank = false) {
       const j = await post("/render", { image: image.toString("base64"), edits, turn, blank });
