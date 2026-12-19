@@ -24,7 +24,8 @@ import { postWithModel } from "./model-names.js";
 import { keepThoughts, postFitted, replyText, withThoughts } from "./model-fit.js";
 import { fetchUpstream } from "./upstream-fetch.js";
 import type { SheetTable } from "./types.js";
-import { cloakImage, DocumentBlockedError, UNCHECKABLE_DOCUMENT, UNCHECKABLE_IMAGE, type OcrClient } from "./image-cloak.js";
+import { cloakImage, DocumentBlockedError, UNCHECKABLE_DOCUMENT, UNCHECKABLE_IMAGE, UNREADABLE_IMAGE, type OcrClient } from "./image-cloak.js";
+import { imageMime, withoutDetails } from "./image-details.js";
 import { textOnlyNote, type DocumentGate } from "./documents.js";
 import { isPdf, PdfError, pdfText } from "./pdf.js";
 import { isWord, wordText } from "./word.js";
@@ -463,12 +464,18 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
           delete b.source;
           b.type = "text";
           b.text = text;
-        } else if (r.replaced) {
+        } else {
           src.data = r.image.toString("base64");
-          src.media_type = "image/png";
+          src.media_type = imageMime(r.image) ?? "image/png";
         }
       }
       stages.imagesMs = Date.now() - t0;
+    } else {
+      for (const b of images) {
+        const bare = withoutDetails(Buffer.from(String(b.source!.data), "base64"));
+        if (!bare) throw makeError(400, UNREADABLE_IMAGE, "invalid_request_error", "media_not_checkable");
+        Object.assign(b.source!, { data: bare.data.toString("base64"), media_type: bare.mime });
+      }
     }
     // the request as sent settles a lone first name or surname the reply uses ("Hi Nikhil,")
     return { blocked: undefined, rules, replaced, known, sentText: slots.map((s) => s.get()).join("\n") };

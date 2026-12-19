@@ -27,7 +27,8 @@ import { encodeRepeated } from "./masked-texts.js";
 import { loopStopText, watchLoops } from "./loop-guard.js";
 import { fixCommand } from "./command-fix.js";
 import type { SheetTable } from "./types.js";
-import { cloakImage, DocumentBlockedError, parseImageDataUrl, UNCHECKABLE_IMAGE, UNCHECKABLE_MEDIA, type OcrClient } from "./image-cloak.js";
+import { cloakImage, DocumentBlockedError, parseImageDataUrl, UNCHECKABLE_IMAGE, UNCHECKABLE_MEDIA, UNREADABLE_IMAGE, type OcrClient } from "./image-cloak.js";
+import { imageMime, withoutDetails } from "./image-details.js";
 import { textOnlyNote, type DocumentGate } from "./documents.js";
 import { isPdf, PdfError, pdfText } from "./pdf.js";
 import { isWord, wordText } from "./word.js";
@@ -82,7 +83,7 @@ export interface GatewayDeps {
 /** An inline image in the request, to be read and painted over */
 export interface ImageSlot {
   data: Buffer;
-  set: (png: Buffer) => void;
+  set: (image: Buffer) => void;
   /** replace the image with text (the document policy allows only its text) */
   toText: (text: string) => void;
 }
@@ -234,8 +235,8 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
           if (!img) throw new GatewayError(400, UNCHECKABLE_IMAGE, "invalid_request_error", "media_not_checkable");
           images.push({
             data: img.data,
-            set: (png) => {
-              const u = `data:image/png;base64,${png.toString("base64")}`;
+            set: (data) => {
+              const u = `data:${imageMime(data) ?? "image/png"};base64,${data.toString("base64")}`;
               if (typeof holder.image_url === "string") holder.image_url = u;
               else if (holder.image_url) holder.image_url.url = u;
             },
@@ -614,9 +615,15 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
           replaced += r.replaced;
           if (r.document) (mix.documents ??= []).push({ type: r.document.document.type, action: r.document.action, confidence: r.document.document.confidence });
           if (r.textOnly && r.document) im.toText(textOnlyNote(r.document.document, r.text));
-          else if (r.replaced) im.set(r.image);
+          else im.set(r.image);
         }
         stages.imagesMs = Date.now() - t0;
+      } else {
+        for (const im of images) {
+          const bare = withoutDetails(im.data);
+          if (!bare) throw new GatewayError(400, UNREADABLE_IMAGE, "invalid_request_error", "media_not_checkable");
+          im.set(bare.data);
+        }
       }
       const engine = new SwaparangEngine(state);
       noteOpenLabels(state.vault, files.map((_, i) => pre.tables[i + 1]));
