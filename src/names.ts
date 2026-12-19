@@ -166,7 +166,7 @@ const norm = (w: string) => w.normalize("NFD").toLowerCase().replace(/[’]/g, "
 const ACRONYMS = new Set(
   [
     "kyc", "ekyc", "pan", "uidai", "ifsc", "micr", "upi", "vpa", "neft", "rtgs", "imps", "nach", "gst", "gstin",
-    "tan", "cin", "din", "uan", "epf", "esic", "otp", "cvv", "atm", "emi", "fd", "rd", "ppf", "nri", "pin", "id"
+    "vid", "tan", "cin", "din", "uan", "epf", "esic", "otp", "cvv", "atm", "emi", "fd", "rd", "ppf", "nri", "pin", "id"
   ]
 );
 
