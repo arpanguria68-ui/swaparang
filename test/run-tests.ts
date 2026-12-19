@@ -9700,3 +9700,22 @@ test("191. Indian numbers are hidden however they are written, and come back; ye
   assert.equal((await run("Please update the date of birth to 1991-08-14 now")).out, "Please update the date of birth to Born 1991 now");
   for (const text of ["BLOCK 2024 A and HOTEL 1234 B", "Sales for 2021 2022 2023 went up", "Years 2020 2021 2022 2023", "Card XXXX XXXX XXXX 7394 was charged", "Revenue was 411 038 units", "Plan B 2500000 units", "As 12 of 2024 we had none, up 5 in 2023", "The release date is 2024-08-14", "Region us-12-ab-2024"]) assert.equal((await run(text)).out, text);
 });
+
+test("192. A name model that takes part of an ID number for a name doesn't break the number up", async () => {
+  const { encodeWithTables } = await import("../src/text-tables.js");
+  const { textModelSeeder } = await import("../src/text-model.js");
+  const run = async (text: string, spans: Array<[string, string]>) => {
+    const state = new SwaparangState({ salt: "pieces" });
+    await textModelSeeder(async () => spans.map(([t, label]) => ({ text: t, label })))([text], state);
+    const out = (await encodeWithTables(text, state)).cloaked;
+    assert.equal(decodeText(out, state).restored, text);
+    return out;
+  };
+  for (const [text, piece] of [["Please check XXXX XXXX 7394 today", "XXXX XXXX"], ["Please check BKTPD 4821 M today", "BKTPD"], ["Please check mh-12-ab-4821 today", "mh"]]) {
+    const out = await run(text, [[piece, "PERSON"]]);
+    assert.ok(!/7394|4821/.test(out), out);
+  }
+  // the same word elsewhere is still hidden, and so is an address with its PIN code
+  assert.ok(!/Bktpdi/.test(await run("Bktpdi sent BKTPD 4821 M", [["Bktpdi", "PERSON"], ["BKTPD", "PERSON"]])));
+  assert.ok(!/Kothrud|411 038/.test(await run("Send it to Kothrud, Pune 411 038", [["Kothrud, Pune 411 038", "ADDRESS"]])));
+});

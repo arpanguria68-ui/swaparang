@@ -23,6 +23,7 @@ import { ontology } from "./context.js";
 import { EMAIL_IN_TEXT } from "./decision.js";
 import { capitalWords, encodeValue } from "./encoder.js";
 import { breathe } from "./limits.js";
+import { detectRegexHits } from "./regex.js";
 
 export interface TextSpan {
   /** one of the admin's own phrases: found however it is spaced */
@@ -227,21 +228,34 @@ export function textModelFromEnv(env = process.env): TextModelConfig | undefined
 const STOP = new Set(["i", "me", "you", "we", "he", "she", "they", "it", "user", "customer", "client", "patient", "doctor", "sir", "madam", "team", "manager", "admin", "support", "assistant"]);
 
 /** A span worth cloaking: in the text verbatim, not a placeholder or an existing fake, not a common word */
-function usable(span: string, outside: string, state: SwaparangState): boolean {
+function usable(span: string, outside: string, numbers: string[], state: SwaparangState): boolean {
   const s = span.trim();
   if (s.length < 3 || s.length > 120) return false;
   if (!/[\p{L}\p{N}]/u.test(s)) return false;
   if (STOP.has(s.toLowerCase())) return false;
   if (/__CLK_|\[SUPPRESSED\]|^TOK-/.test(s)) return false;
   if (state.vault.hasFake(s)) return false; // already a stand-in (e.g. a fake echoed back in history)
-  return outside.includes(s);
+  // an address with its PIN code in it is one finding; a piece of a number is none
+  return outside.includes(s) || numbers.some((n) => s.length > n.length && s.includes(n));
 }
 
 /**
- * The text with its email addresses blanked. The rules cloak an address whole; cloaking a piece of one
- * ("priya" in priya@corp.in) first would break it apart ("Kiara Saxena@corp.in")
+ * The text with its email addresses and ID numbers blanked. The rules cloak those whole; cloaking a piece of one
+ * ("priya" in priya@corp.in, "BKTPD" in BKTPD 4821 M) first would break it apart ("Kiara Saxena@corp.in") and
+ * leave the rest of it readable
  */
-const withoutEmails = (text: string) => text.replace(EMAIL_IN_TEXT, (m) => " ".repeat(m.length));
+function withoutWholes(text: string): { outside: string; numbers: string[] } {
+  let outside = text.replace(EMAIL_IN_TEXT, (m) => " ".repeat(m.length));
+  const hits = detectRegexHits(text).filter((h) => h.confidence >= 0.85 && /\d/.test(h.match) && !["Url", "Email", "Secret"].includes(h.concept));
+  const parts: string[] = [];
+  let at = 0;
+  for (const h of hits) {
+    parts.push(outside.slice(at, h.start), " ".repeat(h.end - h.start));
+    at = h.end;
+  }
+  outside = parts.join("") + outside.slice(at);
+  return { outside, numbers: hits.map((h) => h.match) };
+}
 
 export interface TextModelRun {
   /** values the model found that are now in the vault (cloaked by the next encodeText) */
@@ -292,11 +306,11 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
         // every person the model found in this text: no one's stand-in reuses another one's name
         const nameWordsHere = capitalWords(text);
         for (const sp of spans) if (conceptForLabel(sp.label) === "PersonName") for (const w of sp.text.toLowerCase().split(/\s+/)) nameWordsHere.add(w);
-        const outside = spans.length ? withoutEmails(text) : "";
+        const { outside, numbers } = spans.length ? withoutWholes(text) : { outside: "", numbers: [] };
         for (const [i, sp] of spans.entries()) {
           if (i % 25 === 24) await breathe();
           const s = sp.text.trim();
-          if (!usable(s, outside, state)) continue;
+          if (!usable(s, outside, numbers, state)) continue;
           const concept = conceptForLabel(sp.label);
           const known = state.vault.getByReal(concept, s);
           // an admin's phrase with other spacing (a line break in it): the vault finds a value only as it was
