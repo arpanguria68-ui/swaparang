@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { asciiDigits, englishLabels } from "./hindi.js";
 import { profileEnabled } from "./compliance.js";
-import { IDENTIFIER_PATTERNS } from "./identifiers.js";
+import { IDENTIFIER_PATTERNS, notYears } from "./identifiers.js";
 import { RegexHit } from "./types.js";
 
 export function luhnCheck(raw: string): boolean {
@@ -191,7 +191,8 @@ const PATTERNS: PatternSpec[] = [
     regex: /\b(?:\d[ -]?){13,19}\b/g,
     baseConfidence: 0.95,
     validator: luhnCheck,
-    downgradeConfidence: 0.42
+    downgradeConfidence: 0.42,
+    real: notYears
   },
   {
     // the same, when digits stand right in front of it ("qty 1 4111 1111 1111 1111"): the pattern above
@@ -200,12 +201,14 @@ const PATTERNS: PatternSpec[] = [
     regex: /\b(?:\d{13,19}|\d{4}([ -])\d{4}\1\d{4}\1\d{4})\b/g,
     baseConfidence: 0.95,
     validator: luhnCheck,
-    downgradeConfidence: 0.42
+    downgradeConfidence: 0.42,
+    real: notYears
   },
   {
     concept: "Aadhaar",
     regex: /\b[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}\b/g,
-    baseConfidence: 0.88
+    baseConfidence: 0.88,
+    real: notYears
   },
   {
     concept: "Phone",

@@ -218,7 +218,7 @@ export function generateFakeForConcept(
       if (foreign) return foreign;
       const trimmed = ctx.realValue.trim();
       const prefix = /^\d{2}/.test(trimmed) ? trimmed.slice(0, 2) : "56";
-      return `${prefix}${digits(4, 5)}`;
+      return applyLayout(trimmed, `${prefix}${digits(4, 5)}`);
     }
     case "PAN": {
       return `${alpha(3, 0)}P${alpha(1, 3)}${digits(4, 4)}${alpha(1, 8)}`;
@@ -229,11 +229,11 @@ export function generateFakeForConcept(
       return `${stDigits}${pan}1Z${alpha(1, 10)}`;
     }
     case "Aadhaar": {
+      // only its end is there ("XXXX XXXX 1234"): the same of its stand-in
+      if (/[Xx*•]/.test(ctx.realValue)) return ctx.realValue.replace(/\d{4}$/, digits(4, 1));
       const firstDigit = String((b[0] % 8) + 2);
-      const raw = `${firstDigit}${digits(11, 1)}`;
-      return ctx.realValue.includes(" ")
-        ? `${raw.slice(0, 4)} ${raw.slice(4, 8)} ${raw.slice(8, 12)}`
-        : raw;
+      // 16 digits: a virtual ID
+      return applyLayout(ctx.realValue, `${firstDigit}${digits(ctx.realValue.replace(/\D/g, "").length === 16 ? 15 : 11, 1)}`);
     }
     case "SSN": {
       return `9${digits(2, 1)}-${digits(2, 3)}-${digits(4, 5)}`;

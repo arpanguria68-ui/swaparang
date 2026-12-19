@@ -76,6 +76,8 @@ function leaksReal(real: string, fake: string, concept: string): boolean {
       return hasUsableSubstringOverlap(real.slice(0, at), fake.slice(0, fat));
     }
   }
+  // "XXXX XXXX 1234": the crosses say nothing, its end does
+  if (concept === "Aadhaar" && /^[Xx]{4}/.test(real)) return real.slice(-4) === fake.slice(-4);
   return hasUsableSubstringOverlap(real, fake) || sharesHindiWord(real, fake);
 }
 
