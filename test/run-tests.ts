@@ -9719,3 +9719,16 @@ test("192. A name model that takes part of an ID number for a name doesn't break
   assert.ok(!/Bktpdi/.test(await run("Bktpdi sent BKTPD 4821 M", [["Bktpdi", "PERSON"], ["BKTPD", "PERSON"]])));
   assert.ok(!/Kothrud|411 038/.test(await run("Send it to Kothrud, Pune 411 038", [["Kothrud, Pune 411 038", "ADDRESS"]])));
 });
+
+test("193. A label a name model takes for a person stays readable; names made of other words are still hidden", async () => {
+  const { promptSeederFromEnv } = await import("../src/prompt-models.js");
+  const { encodeWithTables } = await import("../src/text-tables.js");
+  const run = async (label: string) => {
+    const state = new SwaparangState({ salt: "labels" });
+    const text = `Please update the ${label} to KLM4821673 now`;
+    await promptSeederFromEnv({} as NodeJS.ProcessEnv, { textDetector: async () => [{ text: label, label: "PERSON" }], rules: null })!([text], state);
+    return (await encodeWithTables(text, state)).cloaked;
+  };
+  for (const label of ["Voter ID", "EPIC Number", "Driving Licence Number", "Ration Card", "Father's Name", "Pin Code", "Landline", "Vehicle Number", "Postal Address", "Blood Group"]) assert.ok((await run(label)).includes(`the ${label} to`), label);
+  for (const label of ["Asha Card", "Apollo Group", "Voter Iyer", "Rohan Policy", "Lakeview Plate"]) assert.ok(!(await run(label)).includes(label), label);
+});
