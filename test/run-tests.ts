@@ -8294,6 +8294,7 @@ test("158. PDFs: only the masked text is sent, in both APIs; a blocked document 
     // ordinary papers that mention a card
     kyc: { pages: [{ text: "Customers checked\n| Name | Aadhaar | City |\n| Asha Kulkarni | 2345 6789 0124 | Pune |\n| Rohan Mehta | 3456 7890 1238 | Delhi |" }] },
     papers: { pages: [{ text: `${letter} Aadhaar on file: 2345 6789 0124.` }, { text: table }, { text: "Documents needed\nPassport\nDriving licence\nAddress proof" }] },
+    hidden: { pages: [{ text: letter }], hidden: true },
     locked: { pages: [], refused: "it is locked with a password" }
   };
   const ocr = {
@@ -8371,6 +8372,11 @@ test("158. PDFs: only the masked text is sent, in both APIs; a blocked document 
     assert.match(clean("mixed"), /\[Page 2\].*Balance.*120500.*98000/s);
     assert.match(got.at(-1)!, /not pictures/);
     assert.equal(m.notice, "charts-images-not-handled");
+
+    // text the reader left out because nobody can see it is said, and only then
+    assert.doesNotMatch(got.at(-1)!, /was left out/);
+    assert.equal((await chat("hidden", false)).status, 200);
+    assert.match(clean("hidden"), /can't be seen on its pages was left out/);
 
     // a letter, table or checklist that mentions a card is not one: it goes, masked
     for (const name of ["kyc", "papers"]) {

@@ -63,7 +63,7 @@ export async function pdfText(file: Buffer, name: string, opts: { ocr?: OcrClien
 
   const scans = read.pages.some((p) => p.image);
   const left = [read.pictures && "pictures", scans && "the scans themselves", read.forms && "filled-in form fields"].filter(Boolean).join(", ");
-  const head = `[Attached PDF: ${name || "document.pdf"}. Only its text was shared${left ? `, not ${left}` : ""}.]`;
+  const head = `[Attached PDF: ${name || "document.pdf"}. Only its text was shared${left ? `, not ${left}` : ""}.${read.hidden ? " Text that can't be seen on its pages was left out." : ""}]`;
   const body = several ? texts.map((t, i) => `[Page ${i + 1}]\n${t.trim() || "(no text)"}`).join("\n\n") : texts[0]?.trim() || "(no readable text)";
   return { text: `${head}\n${body}`, visuals: read.pictures || scans || read.forms };
 }
