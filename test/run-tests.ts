@@ -9604,3 +9604,70 @@ test("188. A picture goes without what its file says about it: place, author, pr
   assert.deepEqual(withoutDetails(Buffer.concat([gif(`!\xfe\x06${S}\0`), Buffer.from(S)]))!.data, gif(""));
   for (const other of ["", "BM", "II*\0", "<svg/>", "GIF89a"]) assert.equal(withoutDetails(Buffer.from(other)), null, other);
 });
+
+test("189. Word: text nobody can see is left out, whether by colour, size or style; white on a dark cell and coloured text stay", async () => {
+  const { readWord } = await import("../src/word.js");
+  const shd = (fill: string) => `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`;
+  const white = '<w:color w:val="FFFFFF"/>';
+  const cell = (props: string, t: string) => `<w:tc><w:tcPr>${props}</w:tcPr>${wordPara(wordRun(t, white))}</w:tc>`;
+  const table = (style: string, ...cells: string[]) => `<w:tbl><w:tblPr><w:tblStyle w:val="${style}"/></w:tblPr><w:tr>${cells.join("")}</w:tr></w:tbl>`;
+  const styles = `<w:styles><w:style w:styleId="Ghost"><w:rPr>${white}</w:rPr></w:style><w:style w:styleId="Ghostly"><w:basedOn w:val="Ghost"/></w:style><w:style w:styleId="Gone"><w:rPr><w:vanish/></w:rPr></w:style><w:style w:styleId="Plain"/><w:style w:styleId="Dark"><w:tblStylePr w:type="firstRow"><w:tcPr>${shd("1F3864")}</w:tcPr></w:tblStylePr></w:style></w:styles>`;
+  const file = await wordFile(
+    [
+      wordPara(wordRun("LOSE white", white), wordRun("LOSE nearly white", '<w:color w:val="F4F4F4"/>'), wordRun("LOSE tiny", '<w:sz w:val="2"/>'), wordRun("LOSE crossed out", '<w:highlight w:val="black"/>')),
+      wordPara(wordRun("LOSE same colour", `<w:color w:val="1F3864"/>${shd("1F3864")}`), wordRun("LOSE run style", '<w:rStyle w:val="Ghostly"/>'), wordRun("LOSE vanish style", '<w:rStyle w:val="Gone"/>')),
+      `<w:p><w:pPr><w:pStyle w:val="Ghost"/></w:pPr>${wordRun("LOSE paragraph style")}${wordRun("KEEP black in it", '<w:color w:val="000000"/>')}</w:p>`,
+      // the mark at a paragraph's end, and how text looked before a change, say nothing about the text
+      `<w:p><w:pPr><w:rPr>${white}<w:vanish/></w:rPr></w:pPr>${wordRun("KEEP mark")}${wordRun("KEEP changed", `<w:rPrChange w:id="1"><w:rPr><w:vanish/>${white}</w:rPr></w:rPrChange>`)}</w:p>`,
+      wordPara(wordRun("KEEP red", '<w:color w:val="FF0000"/>'), wordRun("KEEP grey", '<w:color w:val="A6A6A6"/>'), wordRun("KEEP on blue", `${white}${shd("1F3864")}`), wordRun("KEEP small", '<w:sz w:val="12"/>')),
+      table("Plain", cell(shd("1F3864"), "KEEP dark cell"), cell("", "LOSE light cell")),
+      table("Dark", cell("", "KEEP styled table")),
+      wordPara(wordRun("KEEP after", ""))
+    ].join(""),
+    { "word/styles.xml": styles },
+    '<Relationship Type="http://x/styles" Target="styles.xml"/>'
+  );
+  const read = readWord(file);
+  assert.ok(read.hidden && !read.text.includes("LOSE"), read.text);
+  for (const s of ["black in it", "mark", "changed", "red", "grey", "on blue", "small", "dark cell", "styled table", "after"]) assert.ok(read.text.includes(`KEEP ${s}`), `${s}\n${read.text}`);
+  assert.equal(readWord(await wordFile(wordPara(wordRun("Plain")))).hidden, false);
+});
+
+test("190. Excel: hidden sheets, rows and columns don't go to the AI and the text says so; the playground still shows them", async () => {
+  const ExcelJS = (await import("exceljs")).default;
+  const { parseXlsxStreaming } = await import("../src/formats.js");
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Plan");
+  ws.addRows([["Item", "Margin", "Cost"], ["Chairs", "LOSEcol", 10], ["LOSErow", "x", 20], ["Desks", "LOSEcol", 30]]);
+  ws.getRow(3).hidden = true;
+  ws.getRow(9).hidden = true; // empty: nothing left out
+  ws.getColumn(2).hidden = true;
+  for (const state of ["hidden", "veryHidden"] as const) wb.addWorksheet(`LOSE ${state}`, { state }).addRows([["a", "b"], ["LOSEsheet", 1]]);
+  wb.addWorksheet("Open").addRows([["Team", "Size"], ["Blue", 4]]);
+  const file = Buffer.from(await wb.xlsx.writeBuffer());
+  // the streaming reader, for large files, wants the index before the sheets, as Excel writes it
+  const JSZip = (await import("jszip")).default;
+  const from = await JSZip.loadAsync(file);
+  const excel = new JSZip();
+  for (const f of Object.keys(from.files).filter((n) => !from.files[n].dir).sort((a, b) => Number(/worksheets\//.test(a)) - Number(/worksheets\//.test(b)))) excel.file(f, await from.file(f)!.async("nodebuffer"));
+  // and other programs write the paths to them in full
+  const rels = "xl/_rels/workbook.xml.rels";
+  excel.file(rels, (await from.file(rels)!.async("string")).replace(/Target="worksheets/g, 'Target="/xl/worksheets'));
+  const ordered = await excel.generateAsync({ type: "nodebuffer" });
+  for (const tables of [await ingestAnyInput(file, "plan.xlsx", { visibleOnly: true }), await parseXlsxStreaming(ordered, { visibleOnly: true })]) {
+    assert.deepEqual(tables.map((t) => [t.sheetName, t.headers, t.rows.length, t.left]), [["Plan", ["Item", "Cost"], 2, "2 hidden sheets, 1 hidden row, 1 hidden column"], ["Open", ["Team", "Size"], 1, undefined]]);
+    assert.ok(!JSON.stringify(tables).includes("LOSE"));
+  }
+  // a sheet that comes before the list of sheets may be hidden: the streaming reader gives up, the other one reads it
+  await assert.rejects(parseXlsxStreaming(file, { visibleOnly: true }));
+  const all = await ingestAnyInput(file, "plan.xlsx");
+  assert.ok(all.length === 4 && all[0].rows.length === 3 && all[0].headers.length === 3 && !all[0].left);
+
+  await echoGateway(async (call, ai) => {
+    ai.make = () => ({ role: "assistant", content: "ok" });
+    await call([{ role: "user", content: [{ type: "text", text: "Sum it" }, { type: "file", file: { filename: "plan.xlsx", file_data: `data:application/octet-stream;base64,${file.toString("base64")}` } }] }]);
+    const sent = JSON.stringify(ai.seen.messages);
+    assert.ok(!sent.includes("LOSE") && sent.includes("Desks"), sent);
+    assert.ok(sent.includes("hidden in the workbook: 2 hidden sheets, 1 hidden row, 1 hidden column]"), sent);
+  });
+});

@@ -62,8 +62,14 @@ How requests are handled:
 - **Vaults:** each key owner has their own vault. On the website each account also has its own workbench
   vault, uploads and batch jobs: no other account, an admin's included, can decode or open them.
 - **Files:** inline `.xlsx/.csv/.tsv/.json/.xml/.sql`, `.docx`, `.pdf` and `.txt/.md` file parts are supported. Of a Word or PDF file only the masked text is sent.
-  Spreadsheets are sent as cloaked CSV, capped at 2,000 rows. Word files and uploaded
-  file ids are refused.
+  Spreadsheets are sent as cloaked CSV, capped at 2,000 rows. Uploaded file ids are refused.
+- **Hidden parts of a file:** hidden sheets, rows (filtered-out ones too) and columns of a workbook are left
+  out, and the text says how many. So is Word text nobody can see: marked as hidden, deleted, in the colour of
+  what is behind it, or under 2 points. The Playground still shows hidden sheets and rows, so a file can be
+  changed back whole. Excel cells in white on white are still read (masked like the rest), and so is Word text
+  whose background isn't known (text boxes, tables coloured by their style).
+- **Reporting a miss:** anyone signed in can open **Report a miss** and send the sentence and the word; only
+  admins see the queue it joins.
 - **PDFs:** the file itself is never sent, only its text, masked like typed text. The OCR sidecar reads the
   pages with [MarkItDown](https://github.com/microsoft/markitdown), tables included; a scanned page is read by
   the same OCR as images, on keys that allow images. Every page goes through the document rules below, so a

@@ -13,11 +13,22 @@
     ["CONTACT", "Contact"]
   ];
   let busy = false;
+  let admin = false;
+  const ADMIN = { ...$("reviewCard")?.closest(".view").dataset };
 
   document.addEventListener("swaparang:user", (e) => {
     const nav = $("navReview");
-    if (nav) nav.hidden = e.detail?.role !== "admin";
-  });
+    if (!nav) return;
+    // everybody signed in can report a miss; the queue, with other people's reports, is for admins
+    admin = e.detail?.role === "admin";
+    nav.hidden = !e.detail;
+    nav.querySelector("span").textContent = admin ? "Review queue" : "Report a miss";
+    $("reviewCard").hidden = !admin;
+    const view = $("reviewCard").closest(".view");
+    view.dataset.title = admin ? ADMIN.title : "Report a miss";
+    view.dataset.sub = admin ? ADMIN.sub : "Tell your admin when something personal got through, or an ordinary word was hidden. Your admin sees the text you paste.";
+    $("reviewReportForm").querySelector("button").textContent = admin ? "Add to queue" : "Send report";
+  }, true); // before the dashboard picks the page: it skips one whose menu item is still hidden
 
   const answer = (a) => (!a ? "" : a.personal ? `<span class="pill bad">personal · ${escapeHtml(a.kind || "")}</span>` : `<span class="pill ok">not personal</span>`);
 
@@ -110,7 +121,7 @@
   }
 
   async function loadReview() {
-    if (busy) return;
+    if (busy || !admin) return;
     busy = true;
     try {
       const f = $("reviewFilter").value;
@@ -187,8 +198,9 @@
         personal: kind !== "NONE",
         ...(kind !== "NONE" ? { kind } : {})
       });
-      msg.textContent = kind === "NONE" ? "Added to the queue." : "Added to the queue. Press Personal next to it and Swaparang will hide it from now on.";
+      msg.textContent = !admin ? "Sent. Your admin sees it in the review queue." : kind === "NONE" ? "Added to the queue." : "Added to the queue. Press Personal next to it and Swaparang will hide it from now on.";
       $("reviewReportSpan").value = "";
+      if (!admin) $("reviewReportText").value = "";
       loadReview();
     } catch (err) {
       msg.textContent = err.message;

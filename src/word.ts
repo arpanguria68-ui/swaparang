@@ -2,7 +2,8 @@
 /**
  * A Word document (.docx, .docm, .dotx) attached to a chat: its text is sent in its place, never the file.
  * A .docx is a zip of XML files, read here without any outside program: body, tables, headers, footers,
- * footnotes, endnotes and comments. Left out: pictures, charts, embedded files, deleted and hidden text,
+ * footnotes, endnotes and comments. Left out: pictures, charts, embedded files, deleted and hidden text
+ * (marked as hidden, in the colour of what is behind it, or too small to see),
  * link targets and the file's own properties (its author, company and so on).
  */
 import zlib from "node:zlib";
@@ -125,19 +126,101 @@ function walkXml(xml: string, onTag: OnTag, onText: (text: string) => void): voi
 
 const off = (tag: string) => /^(?:0|false|off|none)$/i.test(attribute(tag, "val") ?? "");
 
+/** How text looks, as far as that decides whether anybody can see it. Colours are RRGGBB; undefined: not said here */
+interface Look {
+  color?: string;
+  fill?: string;
+  mark?: string;
+  /** half points */
+  size?: number;
+  vanish?: boolean;
+}
+interface Styles {
+  look: Map<string, Look>;
+  /** table styles that colour their cells: which one a cell gets is the style's own matter */
+  shaded: Set<string>;
+  page: string;
+}
+
+const MARKER: Record<string, string> = { black: "000000", white: "FFFFFF", yellow: "FFFF00", green: "00FF00", cyan: "00FFFF", magenta: "FF00FF", blue: "0000FF", red: "FF0000", darkBlue: "000080", darkCyan: "008080", darkGreen: "008000", darkMagenta: "800080", darkRed: "800000", darkYellow: "808000", darkGray: "808080", lightGray: "C0C0C0" };
+const colour = (v = "") => (/^[\da-f]{6}$/i.test(v) ? v : undefined);
+/** The colour <w:shd> paints: its fill, or the pattern's colour when that covers everything */
+const shade = (tag: string) => colour(attribute(tag, /^solid$/i.test(attribute(tag, "val") ?? "") ? "color" : "fill"));
+
+/** One property of a run or a style, if it is one that counts */
+function noteLook(look: Look, name: string, tag: string): void {
+  if (name === "color") look.color = colour(attribute(tag, "val"));
+  else if (name === "highlight") look.mark = MARKER[attribute(tag, "val") ?? ""];
+  else if (name === "sz") look.size = Number(attribute(tag, "val")) || undefined;
+  else if (name === "vanish" || name === "webHidden") look.vanish = !off(tag);
+  else if (name === "shd") look.fill = shade(tag);
+}
+
+/** Fainter than this against what is behind it (of 256 shades), or smaller than 2 points, nobody reads it */
+const FAINT = 24;
+const TINY = 4;
+
+function unseen(look: Look, behind: string | undefined): boolean {
+  if (look.vanish || (look.size !== undefined && look.size < TINY)) return true;
+  const back = look.mark ?? look.fill ?? behind;
+  // black letters under a black marker are how people cross things out
+  const ink = look.color ?? (look.mark === "000000" ? "000000" : undefined);
+  if (!ink || !back) return false;
+  return [0, 2, 4].every((i) => Math.abs(parseInt(ink.slice(i, i + 2), 16) - parseInt(back.slice(i, i + 2), 16)) < FAINT);
+}
+
+function readStyles(xml: string | undefined, page: string): Styles {
+  const own = new Map<string, { on?: string; look: Look; shaded: boolean }>();
+  let s: { on?: string; look: Look; shaded: boolean } | undefined;
+  let conditional = 0;
+  if (xml)
+    walkXml(
+      xml,
+      (name, kind, tag) => {
+        if (name === "style") {
+          if (kind === "open") own.set(attribute(tag, "styleId") ?? "", (s = { look: {}, shaded: false }));
+          else s = undefined;
+        } else if (!s || kind === "close") {
+          if (name === "tblStylePr") conditional = 0;
+        } else if (name === "tblStylePr") conditional = kind === "open" ? 1 : 0;
+        else if (name === "basedOn") s.on = attribute(tag, "val");
+        else {
+          if (name === "shd" && shade(tag)) s.shaded = true;
+          if (!conditional) noteLook(s.look, name, tag);
+        }
+      },
+      () => undefined
+    );
+  const styles: Styles = { look: new Map(), shaded: new Set(), page };
+  for (const id of own.keys()) {
+    let look: Look = {};
+    for (let at: string | undefined = id, n = 0; at !== undefined && n < 12; at = own.get(at)?.on, n++) {
+      const o = own.get(at);
+      look = { ...o?.look, ...Object.fromEntries(Object.entries(look).filter(([, v]) => v !== undefined)) };
+      if (o?.shaded) styles.shaded.add(id);
+    }
+    styles.look.set(id, look);
+  }
+  return styles;
+}
+
 interface TableCell {
   text: string[];
+  fill?: string;
   span: number;
   /** goes on from the cell above */
   merged: boolean;
 }
 interface Table {
   rows: TableCell[][];
+  fill?: string;
+  /** its style colours cells, so what is behind the text isn't known */
+  styled?: boolean;
   header: boolean;
 }
 
 /** Nothing in these is text the reader sees on the page */
-const SKIPPED = new Set(["Fallback", "del", "moveFrom", "instrText", "delText", "delInstrText", "sectPr", "tblPr", "tblGrid", "pict", "object", "binData", "posOffset", "align", "pctWidth", "pctHeight"]);
+const SKIPPED = new Set(["Fallback", "del", "moveFrom", "instrText", "delText", "delInstrText", "sectPr", "tblGrid", "rPrChange", "pPrChange", "tblPrChange", "trPrChange", "tcPrChange", "pict", "object", "binData", "posOffset", "align", "pctWidth", "pctHeight"]);
 
 export interface WordRead {
   text: string;
@@ -206,15 +289,20 @@ function renderTable(t: Table): string[] {
 }
 
 /** One XML part of the document as lines of text */
-function readPart(xml: string): Part {
+function readPart(xml: string, styles: Styles): Part {
   const part: Part = { lines: [], hidden: false, visuals: false };
   const tables: Table[] = [];
   /** paragraphs being written: a text box sits inside another paragraph */
-  const paragraphs: Array<{ text: string; list: boolean; heading: number }> = [];
+  const paragraphs: Array<{ text: string; list: boolean; heading: number; look: Look }> = [];
   let skip = 0;
   let skipTag = "";
   let inText = false;
-  let runHidden = false;
+  let inRun = false;
+  let run: Look = {};
+  /** text boxes: their own colour isn't read */
+  let boxes = 0;
+  /** inside the properties of: a paragraph's mark, a cell, a table */
+  let props = "";
   let size = 0;
 
   const put = (line: string) => {
@@ -222,10 +310,18 @@ function readPart(xml: string): Part {
     if (cell) cell.text.push(line);
     else part.lines.push(line);
   };
+  const behind = (): string | undefined => {
+    for (let i = tables.length - 1; i >= 0; i--) {
+      const fill = tables[i].rows.at(-1)?.at(-1)?.fill ?? tables[i].fill;
+      if (fill) return fill;
+      if (tables[i].styled) return undefined;
+    }
+    return boxes ? undefined : styles.page;
+  };
   const add = (s: string) => {
     const p = paragraphs[paragraphs.length - 1];
     if (!p) return;
-    if (runHidden) {
+    if (unseen({ ...p.look, ...Object.fromEntries(Object.entries(run).filter(([, v]) => v !== undefined)) }, behind())) {
       if (s.trim()) part.hidden = true;
       return;
     }
@@ -254,7 +350,7 @@ function readPart(xml: string): Part {
       const last = paragraphs[paragraphs.length - 1];
       switch (name) {
         case "p":
-          if (kind === "open") paragraphs.push({ text: "", list: false, heading: 0 });
+          if (kind === "open") paragraphs.push({ text: "", list: false, heading: 0, look: { ...styles.look.get("Normal") } });
           else if (kind === "close" && last) {
             paragraphs.pop();
             const text = last.text.replace(/[ \t]+$/gm, "");
@@ -266,17 +362,48 @@ function readPart(xml: string): Part {
             const level = /^(?:heading|überschrift|titre|título|titolo)\s?(\d)/i.exec(attribute(tag, "val") ?? "");
             if (level) last.heading = Math.min(6, Number(level[1]));
             else if (/^title$/i.test(attribute(tag, "val") ?? "")) last.heading = 1;
+            last.look = { ...styles.look.get(attribute(tag, "val") ?? "") };
           }
           break;
         case "numPr":
           if (last && kind !== "close") last.list = true;
           break;
         case "r":
-          runHidden = false;
+          inRun = kind === "open";
+          run = {};
           break;
+        case "rStyle":
+          if (inRun) run = { ...styles.look.get(attribute(tag, "val") ?? "") };
+          break;
+        case "pPr":
+        case "tcPr":
+        case "tblPr":
+          props = kind === "open" ? name : "";
+          break;
+        case "tblStyle": {
+          const t = tables[tables.length - 1];
+          if (t) t.styled = styles.shaded.has(attribute(tag, "val") ?? "");
+          break;
+        }
+        case "txbxContent":
+          boxes += kind === "open" ? 1 : kind === "close" ? -1 : 0;
+          break;
+        case "shd":
+          if (props === "tcPr") {
+            const c = tables[tables.length - 1]?.rows.at(-1)?.at(-1);
+            if (c) c.fill = shade(tag);
+          } else if (props === "tblPr") {
+            if (tables.length) tables[tables.length - 1].fill = shade(tag);
+          } else if (inRun) noteLook(run, name, tag);
+          else if (last) last.look.fill = shade(tag);
+          break;
+        case "color":
+        case "highlight":
+        case "sz":
         case "vanish":
         case "webHidden":
-          if (kind !== "close" && !off(tag)) runHidden = true;
+          // in a paragraph's properties it is only the mark at its end
+          if (inRun && !props) noteLook(run, name, tag);
           break;
         case "t":
           inText = kind === "open";
@@ -358,18 +485,22 @@ export function readWord(file: Buffer): WordRead {
   const main = relations(zip, "").find((r) => r.type === "officeDocument")?.path ?? "word/document.xml";
   const xml = zip.text(main);
   if (xml === undefined || !/<(?:[\w.-]+:)?document[\s>]/.test(xml)) throw unreadable("it isn't a Word document, whatever its name says");
-  const body = readPart(xml);
+  const linked = relations(zip, main);
+  const part = (type: string) => zip.text(linked.find((r) => r.type === type)?.path ?? "");
+  // a page colour shows only when the document says so
+  const page = /<(?:[\w.-]+:)?displayBackgroundShape\b/.test(part("settings") ?? "") ? /<(?:[\w.-]+:)?background\b[^<>]*?\bcolor="([\da-fA-F]{6})"/.exec(xml)?.[1] : undefined;
+  const styles = readStyles(part("styles"), page ?? "FFFFFF");
+  const body = readPart(xml, styles);
   let visuals = body.visuals || zip.names().some((n) => /\/(?:charts|embeddings)\//.test(n));
   let hidden = body.hidden;
 
-  const linked = relations(zip, main);
   const section = (type: string): string => {
     const seen = new Set<string>();
     for (const r of linked) {
       if (r.type !== type) continue;
       const part = zip.text(r.path);
       if (part === undefined) continue;
-      const read = readPart(part);
+      const read = readPart(part, styles);
       visuals ||= read.visuals;
       hidden ||= read.hidden;
       const text = tidy(read.lines);

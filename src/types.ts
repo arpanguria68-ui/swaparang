@@ -34,6 +34,8 @@ export interface SheetTable {
   sheetName: string;
   headers: string[];
   rows: Row[];
+  /** what was hidden in the workbook and left out: "3 hidden rows" */
+  left?: string;
 }
 
 export interface RegexHit {

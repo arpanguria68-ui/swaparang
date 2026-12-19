@@ -210,7 +210,7 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
           if (i === lastUser && /\.xls[xm]$/i.test(filename) && holdsVisuals(buf)) visuals = true;
           const parts = m.content;
           if (TABLE_EXT.test(filename)) {
-            const tables = await ingestAnyInput(buf, filename).catch((e) => {
+            const tables = await ingestAnyInput(buf, filename, { visibleOnly: true }).catch((e) => {
               throw e instanceof WorkbookError ? new GatewayError(400, e.message, "invalid_request_error", "file_unreadable") : e;
             });
             // Every sheet becomes its own text part in place of the file part
@@ -270,7 +270,7 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
 }
 
 /** Render a cloaked sheet as CSV text the model can read */
-function renderTable(filename: string, sheetName: string, headers: string[], shown: Array<Record<string, unknown>>, total: number, state: SwaparangState): string {
+function renderTable(filename: string, sheetName: string, headers: string[], shown: Array<Record<string, unknown>>, total: number, state: SwaparangState, left?: string): string {
   let csv = serializeToCsv(headers, shown as never, (v) => /[",\r\n]/.test(state.vault.getByFake(v)?.real ?? ""));
   let note = shown.length < total ? ` (first ${shown.length} of ${total} rows)` : ` (${total} rows)`;
   if (csv.length > FILE_CHAR_CAP) {
@@ -278,7 +278,7 @@ function renderTable(filename: string, sheetName: string, headers: string[], sho
     csv = csv.slice(0, csv.lastIndexOf("\n"));
     note = ` (truncated to ${FILE_CHAR_CAP} characters of ${total} rows)`;
   }
-  return `[Attached file: ${filename}, sheet "${sheetName}"${note}]\n${csv}`;
+  return `[Attached file: ${filename}, sheet "${sheetName}"${note}${left ? `. Left out because it is hidden in the workbook: ${left}` : ""}]\n${csv}`;
 }
 
 /**
@@ -636,7 +636,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
         const totals = columnTotals(out.sheetName, out.columns, out.cloakedRows);
         // a sum is in no cell: without this the reply check could take a long one for a made-up phone number
         for (const m of totals.matchAll(/\b(?:sum|average) (-?[\d.]+)/g)) for (const v of knownValues(m[1])) known.add(v);
-        f.set(renderTable(name, out.sheetName, out.columns.map((c) => c.name), out.cloakedRows.slice(0, out.shownRows), f.table.rows.length, state) + totals);
+        f.set(renderTable(name, out.sheetName, out.columns.map((c) => c.name), out.cloakedRows.slice(0, out.shownRows), f.table.rows.length, state, f.table.left) + totals);
       }
 
       leave();
