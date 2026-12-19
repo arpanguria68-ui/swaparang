@@ -75,12 +75,12 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
 
   const keyFrom = (req: Request): InternalKey => {
     const ip = req.ip ?? req.socket.remoteAddress ?? "?";
-    const wait = throttle.lockedFor(`mcp:${ip}`);
-    if (wait > 0) throw new HttpError(429, `Too many bad keys. Try again in ${wait} s.`);
     const auth = String(req.headers.authorization ?? "");
     const presented = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : String(req.headers["x-api-key"] ?? "").trim();
     const key = presented ? store.verifyKey(presented) : undefined;
     if (!key || !deps.ownerExists(key.owner)) {
+      const wait = throttle.lockedFor(`mcp:${ip}`);
+      if (wait > 0) throw new HttpError(429, `Too many bad keys. Try again in ${wait} s.`);
       throttle.fail(`mcp:${ip}`);
       throw new HttpError(401, "Invalid Swaparang key. Create one on the Gateway card and send it as Authorization: Bearer swp_...");
     }

@@ -4229,11 +4229,11 @@ test("76. Review queue: unsure words captured encrypted, judged with masked word
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(old.list().length, 0);
 
-    // API: off by default; on with SWAPARANG_REVIEW_CAPTURE
+    // API: takes nothing from traffic by default; does with SWAPARANG_REVIEW_CAPTURE
     const offApp = createApp({ auth: "off", salt: "rv-off" }).app.listen(0);
     const offPort = (offApp.address() as { port: number }).port;
     try {
-      assert.deepEqual(await (await fetch(`http://127.0.0.1:${offPort}/api/review`)).json(), { enabled: false });
+      assert.equal((await (await fetch(`http://127.0.0.1:${offPort}/api/review`)).json()).capturing, false);
     } finally {
       offApp.close();
     }
@@ -8554,7 +8554,7 @@ test("163. A workbook that can't be opened: the sender is told so in plain words
 });
 
 /** The gateway with a stand-in AI: `make` writes the reply from the request the AI got */
-async function echoGateway(run: (call: (messages: unknown[], stream?: boolean) => Promise<any>, ai: { seen: any; make: (seen: any) => any; chunks?: any[] }) => Promise<void>) {
+async function echoGateway(run: (call: (messages: unknown[], stream?: boolean) => Promise<any>, ai: { seen: any; make: (seen: any) => any; chunks?: any[] }, base: string, key: string) => Promise<void>) {
   const ai: { seen: any; make: (seen: any) => any; chunks?: any[] } = { seen: null, make: () => ({ role: "assistant", content: "ok" }) };
   const up = http.createServer((q, r) => {
     let d = "";
@@ -8581,7 +8581,7 @@ async function echoGateway(run: (call: (messages: unknown[], stream?: boolean) =
       assert.equal(r.status, 200);
       if (!stream) return ((await r.json()) as any).choices[0].message;
       return (await r.text()).split("\n\n").filter((e) => e.startsWith("data: {")).map((e) => JSON.parse(e.slice(6)).choices[0]);
-    }, ai);
+    }, ai, base, key);
   } finally {
     sv.close();
     up.close();
@@ -8976,4 +8976,391 @@ test("174. Column headings a helper model takes for people stay as written; peop
   assert.ok(!/Ilkay|Zorvane/.test(people), people);
   // the same word somewhere else than over a table is still the model's to judge
   assert.ok(!(await seen("Please call Learner tomorrow.", ["Learner"])).includes("Learner"));
+});
+
+test("175. Hidden and blocked phrases in any spacing, patterns that fit everything, old encodings, 'ji' and letters to 'you'", async () => {
+  const { hideDetector, blockGuardRules, refuseCatchAll, rulesFromFields } = await import("../src/user-rules.js");
+  const { evaluateText } = await import("../src/guardrails.js");
+  const { detectHealth } = await import("../src/health.js");
+  const { detectPersonNames } = await import("../src/names.js");
+  const r = rulesFromFields({ hide: ["Copper Lantern"], block: ["strictly internal", "in form"] });
+  for (const v of ["Copper Lantern", "copper  lantern", "Copper\nLantern", "Copper-Lantern", "copper_lantern", "CopperLantern"]) assert.equal((await hideDetector(r)(`About ${v}.`)).length, 1, v);
+  assert.equal((await hideDetector(r)("A copper pot and a lantern; copperlanterns")).length, 0);
+  // also once the vault knows the phrase with a plain space
+  const { textModelSeeder } = await import("../src/text-model.js");
+  const st = new SwaparangState({ salt: "respaced" });
+  for (const v of ["Copper Lantern", "Copper  Lantern", "Copper\nLantern", "Copper-Lantern"]) {
+    const text = `When does ${v} start?`;
+    await textModelSeeder(hideDetector(r))([text], st);
+    const out = (await encodeText(text, st)).cloaked;
+    assert.ok(!/copper|lantern/i.test(out), out);
+    assert.equal(decodeText(out, st).restored, text);
+  }
+  const stopped = (t: string) => evaluateText(t, "query", blockGuardRules(r)).blocked;
+  for (const v of ["strictly  internal", "Strictly-Internal", "strictly\ninternal"]) assert.ok(stopped(`This is ${v}.`), v);
+  for (const v of ["Please inform him.", "Strictly speaking, internal doors are locked."]) assert.ok(!stopped(v), v);
+
+  for (const p of ["/.*/", "/.+/", "/[a-z ]+/", "/x?/"]) for (const box of ["hide", "block"]) assert.throws(() => refuseCatchAll(rulesFromFields({ [box]: [p] })), /fits any text/, p);
+  refuseCatchAll(rulesFromFields({ hide: ["/LN-\\d{5}/", "/[A-Z]{3}\\d+/ (id)"], block: ["/\\bsecret\\b/"] }));
+
+  const csv = "Name,Phone\nJosé Muñoz,9831455550\n";
+  const be = Buffer.from("\ufeff" + csv, "utf16le").swap16();
+  for (const [n, b] of [["utf-8", Buffer.from(csv)], ["utf-16", Buffer.from("\ufeff" + csv, "utf16le")], ["utf-16, no mark", Buffer.from(csv, "utf16le")], ["utf-16be", be], ["windows", Buffer.from(csv, "latin1")]] as const) {
+    const [t] = await ingestAnyInput(b, "a.csv");
+    assert.deepEqual([t.headers, t.rows[0].Name, String(t.rows[0].Phone)], [["Name", "Phone"], "José Muñoz", "9831455550"], n);
+  }
+  const book = await writeXlsxBuffer([{ sheetName: "S", headers: ["A"], rows: [{ A: "x" }] }] as never);
+  assert.equal((await ingestAnyInput(Buffer.from(book), "report.csv"))[0].rows[0].A, "x");
+
+  assert.equal(detectPersonNames("Ramesh ji ka kaam ho gaya.")[0]?.match, "Ramesh");
+  for (const t of ["Ask Ilkay Thorsen on 9811122233.", "Ilkay Thorsen (mobile: 98111 22233) called", "Write to Ilkay Thorsen <i.t@mail.in>"]) assert.equal(detectPersonNames(t)[0]?.match, "Ilkay Thorsen", t);
+  for (const t of ["Meeting Room on 2026-12-19 10:30", "Open House at 12 noon", "Net Asset 9811122233"]) assert.equal(detectPersonNames(t).length, 0, t);
+  for (const t of ["Namaste ji, kaise ho?", "Haan ji, theek hai."]) assert.equal(detectPersonNames(t).length, 0, t);
+
+  const ill = (t: string) => detectHealth(t).map((s) => s.match).join();
+  assert.equal(ill("Your note says you are being treated for epilepsy, so we will change your hours."), "epilepsy");
+  assert.equal(ill("You have asthma, as you told us."), "asthma");
+  for (const t of ["If you have diabetes, ask a doctor.", "Do you have asthma?", "You have a question about epilepsy."]) assert.equal(ill(t), "", t);
+});
+
+test("176. A wrong key doesn't lock out the good keys behind the same address", async () => {
+  await echoGateway(async (_call, _ai, base, key) => {
+    const ask = (k: string) => fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${k}` }, body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) }).then((x) => x.status);
+    const bad: number[] = [];
+    for (let i = 0; i < 12; i++) bad.push(await ask(`swp_old${i}`));
+    assert.ok(bad.includes(429), bad.join());
+    assert.equal(await ask(key), 200);
+  });
+});
+
+test("177. A hidden phrase in an attached workbook is masked in the very first message, in cells, tab names and headings; so are contacts there", async () => {
+  const sheets = [
+    { sheetName: "Jobs", headers: ["Month", "Status", "Copper Lantern"], rows: [{ Month: "May", Status: "Open", "Copper Lantern": "Copper Lantern moves in June" }, { Month: "June", Status: "Done", "Copper Lantern": "nothing" }] },
+    { sheetName: "Call 9811122233", headers: ["Ref", "i.thorsen@mail.in"], rows: [{ Ref: "A1", "i.thorsen@mail.in": 4 }] }
+  ];
+  const book = Buffer.from(await writeXlsxBuffer(sheets as never));
+  await echoGateway(async (call, ai, base) => {
+    const saved = await fetch(`${base}/api/rules`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ hide: ["Copper Lantern"] }) });
+    assert.equal(saved.status, 200);
+    ai.make = (seen) => ({ role: "assistant", content: seen.messages.at(-1).content.map((p: any) => p.text).join("\n") });
+    const reply = await call([{ role: "user", content: [{ type: "text", text: "Read it" }, { type: "file", file: { filename: "jobs.xlsx", file_data: book.toString("base64") } }] }]);
+    const sent = JSON.stringify(ai.seen);
+    assert.ok(!/copper|lantern|9811122233|i\.thorsen/i.test(sent), sent.slice(-900));
+    for (const v of ["Month,Status,", "Jobs"]) assert.ok(sent.includes(v), sent.slice(-900));
+    for (const v of ["Copper Lantern moves in June", "Month,Status,Copper Lantern", "i.thorsen@mail.in"]) assert.ok(reply.content.includes(v), reply.content);
+  });
+
+  // a connected app sees the same labels, and can name them back
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { createSwaparangMcpServer } = await import("../src/mcp.js");
+  const { hiddenWordsTableSeeder, rulesFromFields } = await import("../src/user-rules.js");
+  const [fs, os, path] = [await import("node:fs"), await import("node:os"), await import("node:path")];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "swaparang-labels-"));
+  fs.writeFileSync(path.join(root, "jobs.xlsx"), book);
+  const rules = rulesFromFields({ hide: ["Copper Lantern"] });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await createSwaparangMcpServer({ state: new SwaparangState({ salt: "labels" }), roots: [root], tableSeeder: hiddenWordsTableSeeder(() => rules) }).connect(a);
+  const model = new Client({ name: "model", version: "1" });
+  await model.connect(b);
+  const tool = async (name: string, args: Record<string, unknown>) => ((await model.callTool({ name, arguments: args })) as any).content.map((c: any) => c.text).join("\n") as string;
+  const read = await tool("swaparang_file", { path: "jobs.xlsx" });
+  const columns = await tool("inspect_file", { path: "jobs.xlsx" });
+  for (const out of [read, columns]) assert.ok(!/copper|lantern|9811122233|i\.thorsen/i.test(out), out);
+  const tab = /sheet "(Call [^"]+)"/.exec(read)![1];
+  assert.ok((await tool("swaparang_file", { path: "jobs.xlsx", sheet: tab })).includes(tab));
+});
+
+test("178. With thousands of stand-ins in the vault, altered ones in a reply still come back", async () => {
+  const st = new SwaparangState({ salt: "many" });
+  const put = (real: string, fake: string, concept: string) => st.vault.put(real, fake, concept, "replace");
+  for (let i = 0; i < 3000; i++) put(`real${i}@firm.in`, `siddharth.lake${i}@example.com`, "Email");
+  put("Harini Wadhwa", "Zoravar Quillby", "PersonName");
+  put("RPT-2026-LAKEVIEW-778812", "QXT-5813-ORCHARDS-402977", "CaseId");
+  const back = (t: string) => decodeText(t, st).restored;
+  for (const [reply, want] of [
+    ["Write to siddharth.lake2041@example.com today", "Write to real2041@firm.in today"],
+    ["ZORAVAR_QUILLBY agreed", "Harini Wadhwa agreed"],
+    ["zoravar\nquillby agreed", "Harini Wadhwa agreed"],
+    ["See QXT-5813-ORCHARDS-4029 for it", "See RPT-2026-LAKEVIEW-778812 for it"]
+  ]) assert.equal(back(reply), want);
+});
+
+test("179. A slip-out an admin confirms is remembered: hidden in messages, sheets and the next start, until it is undone", async () => {
+  const { ReviewQueue, cannotRemember, trainingRows } = await import("../src/review-queue.js");
+  const [fs, os, path] = [await import("node:fs"), await import("node:os"), await import("node:path")];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swaparang-memory-"));
+  const opts = { auth: "off" as const, salt: "memory", persistPath: path.join(dir, "vault.enc"), persistPassphrase: "memory-test-only" };
+  const run = async (fn: (base: string, sees: (text: string) => Promise<string>, api: (m: string, u: string, b?: unknown) => Promise<any>) => Promise<void>) => {
+    const s = createApp(opts).app.listen(0);
+    const base = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+    const api = async (m: string, u: string, b?: unknown) => (await fetch(base + u, { method: m, headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined })).json();
+    try {
+      await fn(base, async (text) => (await api("POST", "/api/rules/try", { text })).aiSees, api);
+    } finally {
+      await new Promise((r) => s.close(r));
+    }
+  };
+  const text = "please ping zqorvanta about the keys";
+  let id = "";
+  await run(async (_b, sees, api) => {
+    assert.ok((await sees(text)).includes("zqorvanta"), "slips out at first");
+    id = (await api("POST", "/api/review/report", { text, span: "zqorvanta", personal: true, kind: "PERSON" })).id;
+    assert.ok((await sees(text)).includes("zqorvanta"), "a report alone hides nothing");
+    assert.equal((await api("PUT", `/api/review/${id}/label`, { personal: true, kind: "PERSON" })).remembered, true);
+    assert.ok(!(await sees(text)).includes("zqorvanta"));
+    assert.ok(!JSON.stringify(await api("GET", "/api/rules")).includes("zqorvanta"), "not on the page everyone can read");
+    await api("PUT", "/api/rules", { hide: ["Copper Lantern"] });
+    assert.ok(!/zqorvanta|copper/i.test(await sees(text + " for Copper Lantern")), "saving other words keeps it");
+    const may = (await api("POST", "/api/review/report", { text: "May called", span: "May", personal: true, kind: "PERSON" })).id;
+    assert.equal((await api("PUT", `/api/review/${may}/label`, { personal: true, kind: "PERSON" })).remembered, false);
+    assert.equal(await sees("The rate may rise in May"), "The rate may rise in May");
+  });
+  for (const f of fs.readdirSync(dir)) assert.ok(!fs.readFileSync(path.join(dir, f)).includes("zqorvanta"), `${f} holds it readable`);
+  await run(async (_b, sees, api) => {
+    assert.ok(!/zqorvanta|copper/i.test(await sees(text + " for Copper Lantern")), "after a restart");
+    assert.equal((await api("GET", "/api/review?status=remembered")).items.length, 1);
+    await api("DELETE", `/api/review/${id}/label`);
+    assert.ok((await sees(text)).includes("zqorvanta"), "undone");
+  });
+  // a remembered word outlives the time limit, the sentence it came from does not
+  const q = new ReviewQueue({ ttlDays: 0.0000001, max: 1 });
+  q.setLabel(q.report({ text: "ask zqorvanta now", span: "zqorvanta" }).id, { personal: true, kind: "PERSON" }, "admin:a");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(q.list().map((i) => [i.span, i.context]), [["zqorvanta", ""]]);
+  assert.deepEqual(q.remembered(), [{ term: "zqorvanta", label: "PERSON" }]);
+  assert.equal((await trainingRows(q.list())).length, 0);
+  for (const w of ["May", "ab", "2026", "the", "Rose"]) assert.ok(cannotRemember(w), w);
+  for (const w of ["Rose Thorsen", "EMP-20931", "tinku", "9811122233"]) assert.equal(cannotRemember(w), undefined, w);
+});
+
+test("180. A remembered slip-out is hidden in what the gateway sends, the same message again and an attached sheet included, and comes back", async () => {
+  await echoGateway(async (call, ai, base) => {
+    const api = async (m: string, u: string, b: unknown) => (await fetch(base + u, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).json() as Promise<any>;
+    ai.make = (seen) => ({ role: "assistant", content: typeof seen.messages.at(-1).content === "string" ? seen.messages.at(-1).content : seen.messages.at(-1).content.map((p: any) => p.text).join("\n") });
+    const text = "please ping zqorvanta about the keys";
+    await call([{ role: "user", content: text }]);
+    assert.ok(JSON.stringify(ai.seen).includes("zqorvanta"));
+    const { id } = await api("POST", "/api/review/report", { text, span: "zqorvanta", personal: true, kind: "PERSON" });
+    await api("PUT", `/api/review/${id}/label`, { personal: true, kind: "PERSON" });
+    const again = await call([{ role: "user", content: text }]);
+    assert.ok(!JSON.stringify(ai.seen).includes("zqorvanta"), "the same message again");
+    assert.equal(again.content, text);
+    const sheet = Buffer.from("Ref,Remark\nA1,handed to zqorvanta\nA2,done").toString("base64");
+    const reply = await call([{ role: "user", content: [{ type: "text", text: "Read it" }, { type: "file", file: { filename: "log.csv", file_data: sheet } }] }]);
+    assert.ok(!JSON.stringify(ai.seen).includes("zqorvanta"));
+    assert.ok(reply.content.includes("handed to zqorvanta"), reply.content);
+  });
+});
+
+test("181. A sheet sent as cells, in every layout a spreadsheet tool uses: nobody is sent, amounts stay, and it comes back whole", async () => {
+  const { encodeWithTables } = await import("../src/text-tables.js");
+  const rows = [
+    ["Loan No", "Borrower", "Email", "Mobile", "City", "Outstanding", "Due date"],
+    ["LN-20931", "Ingrid Thorsen", "ingrid.t@fjord.example", "9820011223", "Pune", 452000, "2026-11-04"],
+    ["LN-20932", "Zubair Qorvanta", "zq@mail.example", "9833344455", "Nashik", 98000, "2026-12-01"],
+    ["LN-20933", "Meenal Dastoor", "meenal@mail.example", "9811122233", "Surat", 125500, "2027-01-15"]
+  ];
+  const refs = rows.flatMap((r, i) => r.map((v, j) => [String.fromCharCode(65 + j) + (i + 1), v] as const));
+  const layouts: Record<string, unknown> = {
+    rows: { range: "A1:G4", values: rows },
+    "rows without headings": { range: "A2:G4", values: rows.slice(1) },
+    "one column": { range: "B2:B4", values: rows.slice(1).map((r) => [r[1]]) },
+    "a title above": { values: [["Statement for Farhan Qureshi", "", "", "", "", "", ""], ...rows] },
+    "by address": { sheet: "Loans", cells: Object.fromEntries(refs) },
+    "by address, with notes": { cells: Object.fromEntries(refs.map(([k, v]) => [k, { value: v, note: k === "B2" ? "call Farhan Qureshi first" : "" }])) },
+    "list of cells": { cells: refs.map(([address, value]) => ({ address, value })) },
+    "list by row and column": { cells: rows.flatMap((r, row) => r.map((value, col) => ({ row, col, value }))) },
+    "CSV in a string": { csv: rows.map((r) => r.join(",")).join("\n") },
+    "JSON in a string": { result: JSON.stringify({ values: rows }) }
+  };
+  for (const [name, layout] of Object.entries(layouts)) {
+    const state = new SwaparangState({ salt: "cells" });
+    const text = JSON.stringify(layout);
+    const { cloaked } = await encodeWithTables(text, state);
+    for (const p of ["Ingrid", "Thorsen", "Zubair", "Qorvanta", "Meenal", "Dastoor", "Farhan", "Qureshi", "fjord", "zq@", "9820011223", "9833344455", "9811122233"]) assert.ok(!cloaked.includes(p), `${name}: ${p} in ${cloaked}`);
+    JSON.parse(cloaked);
+    if (name !== "one column") for (const a of ["452000", "98000", "125500"]) assert.ok(cloaked.includes(a), `${name}: ${a} changed`);
+    if (name === "list of cells") assert.ok(cloaked.includes('"address":"B2"'), "a cell's place is not a street address");
+    assert.equal(decodeText(cloaked, state).restored, text, name);
+  }
+  // brackets that are no sheet stay as they are, and many of them don't hold the server up
+  const started = Date.now();
+  for (const t of ["see [[Home page]] and [[1], x]", "[[".repeat(50_000), "[[1,2],[3,".repeat(20_000)]) await encodeWithTables(t, new SwaparangState({ salt: "cells" }));
+  assert.ok(Date.now() - started < 8000, `${Date.now() - started} ms`);
+});
+
+test("182. Claude's Office add-ins reach the AI addresses with a key, and nothing else; every part of a message is masked", async () => {
+  const seen: any[] = [];
+  const up = http.createServer((q, r) => {
+    let d = "";
+    q.on("data", (c) => (d += c));
+    q.on("end", () => {
+      r.setHeader("content-type", "application/json");
+      if (q.method === "GET") return void r.end(JSON.stringify({ data: [{ id: "claude-test" }] }));
+      seen.push(JSON.parse(d));
+      const said = JSON.stringify(seen.at(-1).messages).match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "";
+      r.end(JSON.stringify({ id: "m", type: "message", role: "assistant", content: [{ type: "tool_use", id: "t2", name: "set_cell_range", input: { cells: { H2: [{ value: said }] } } }], stop_reason: "tool_use", usage: {} }));
+    });
+  });
+  await new Promise<void>((r) => up.listen(0, "127.0.0.1", () => r()));
+  const { app } = createApp({ auth: "off", salt: "office", usersPath: null, gatewayPath: null, guardrailsPath: null, rulesPath: null } as any);
+  const sv = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => sv.once("listening", () => r()));
+  const base = `http://127.0.0.1:${(sv.address() as any).port}`;
+  const send = (m: string, p: string, h: Record<string, string> = {}, b?: unknown) => fetch(base + p, { method: m, headers: { "content-type": "application/json", ...h }, body: b ? JSON.stringify(b) : undefined });
+  try {
+    const c = (await (await send("POST", "/api/gateway/connections", {}, { kind: "anthropic", name: "a", apiKey: "test-only", baseUrl: `http://127.0.0.1:${(up.address() as any).port}/v1`, defaultModel: "claude-test" })).json()) as any;
+    const key = ((await (await send("POST", "/api/gateway/keys", {}, { name: "k", connectionId: c.connection.id })).json()) as any).secret;
+    const origin = "https://pivot.claude.ai";
+    const H = { origin, "x-api-key": key, "anthropic-version": "2023-06-01" };
+    const pre = { origin, "access-control-request-method": "POST", "access-control-request-headers": "x-api-key,authorization,content-type,anthropic-version,anthropic-beta" };
+    const allow = (r: globalThis.Response) => r.headers.get("access-control-allow-origin");
+    const p = await send("OPTIONS", "/v1/messages", pre);
+    assert.deepEqual([p.status, allow(p), p.headers.get("access-control-allow-headers")], [204, origin, pre["access-control-request-headers"]]);
+    const models = await send("GET", "/v1/models", H);
+    assert.deepEqual([models.status, allow(models), ((await models.json()) as any).data[0].id], [200, origin, "claude-test"]);
+    const bad = await send("POST", "/v1/messages", { ...H, "x-api-key": "swp_wrong" }, { messages: [] });
+    assert.deepEqual([bad.status, allow(bad)], [401, origin], "an error can be read too");
+    for (const [m, u] of [["GET", "/api/rules"], ["OPTIONS", "/api/rules"], ["GET", "/api/gateway/keys"], ["POST", "/v1/chat/completions"], ["OPTIONS", "/mcp"], ["GET", "/"]]) {
+      const r = await send(m, u, m === "OPTIONS" ? pre : H);
+      assert.deepEqual([r.status, allow(r)], [403, null], `${m} ${u}`);
+    }
+    for (const o of ["https://evil.example", "https://pivot.claude.ai.evil.example"]) assert.equal((await send("OPTIONS", "/v1/messages", { ...pre, origin: o })).status, 403, o);
+
+    // more rows than an agent's tool output may hold: an app in a web page gets them all
+    const values = [["Borrower", "Email", "Outstanding"], ...Array.from({ length: 80 }, (_, i) => ["Ingrid Thorsen", `ingrid${i}@fjord.example`, 452000 + i])];
+    const r = (await (
+      await send("POST", "/v1/messages", H, {
+        model: "claude-test",
+        max_tokens: 50,
+        messages: [
+          { role: "user", content: [{ type: "search_result", source: "Loans", title: "Ingrid Thorsen", content: [{ type: "text", text: "ingrid0@fjord.example" }] }, { type: "text", text: "Total?" }] },
+          { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read_range", input: { range: "A1:C81" } }] },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: values.map((v) => v.join(",")).join("\n") }] }] }
+        ]
+      })
+    ).json()) as any;
+    const sent = JSON.stringify(seen.at(-1));
+    assert.ok(!/ingrid|thorsen|fjord/i.test(sent), sent.slice(0, 600));
+    assert.ok(sent.includes("452079") && !sent.includes("of this table were sent"), "all 80 rows");
+    assert.equal(r.content[0].input.cells.H2[0].value, "ingrid0@fjord.example", "what it writes into the sheet is real");
+  } finally {
+    sv.close();
+    up.close();
+  }
+});
+
+test("183. Excel-style requests on services other than Claude's: each one's own rules are met, the person's data stays here", async () => {
+  type Body = any;
+  /** Stand-ins for services with the rules their documentation gives; each one refuses the way the real one does */
+  const rules: Record<string, (b: Body) => string | undefined> = {
+    // DeepSeek: a tool conversation needs its earlier thoughts; replies have a top length
+    thinker: (b) => {
+      if (b.max_tokens > 8192) return "Invalid max_tokens value, the valid range of max_tokens is [1, 8192]";
+      if (b.tools && b.thinking?.type !== "disabled" && b.messages.some((m: Body) => m.role === "assistant" && !m.reasoning_content)) return "The `reasoning_content` in the thinking mode must be passed back to the API.";
+    },
+    // Mistral: no unknown fields, no user message straight after a tool's
+    strict: (b) => {
+      if (b.stream_options) return '{"detail":[{"type":"extra_forbidden","loc":["body","stream_options"],"msg":"Extra inputs are not permitted"}]}';
+      if (b.messages.some((m: Body) => m.role === "assistant" && m.reasoning_content !== undefined)) return "reasoning_content: Extra inputs are not permitted";
+      if (b.messages.some((m: Body, i: number) => m.role === "user" && b.messages[i - 1]?.role === "tool")) return "Unexpected role 'user' after role 'tool'";
+    },
+    // newer OpenAI models
+    renamed: (b) => (b.max_tokens !== undefined ? "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." : undefined),
+    // an open model with a small window (vLLM, NVIDIA, Hugging Face)
+    small: (b) => (b.max_tokens > 4000 ? "This model's maximum context length is 8192 tokens. However, you requested 32000 tokens (completion)." : undefined)
+  };
+  const kinds = [...Object.keys(rules), "breaks"];
+  const asked = new Map<string, Body[]>(kinds.map((k) => [k, []]));
+  const taken = new Map<string, Body[]>(kinds.map((k) => [k, []]));
+  const up = http.createServer((q, r) => {
+    let d = "";
+    q.on("data", (c) => (d += c));
+    q.on("end", () => {
+      if (q.method === "GET") return void r.end(JSON.stringify({ data: [] }));
+      const b = JSON.parse(d);
+      const kind = b.model as string;
+      asked.get(kind)!.push(b);
+      const no = Object.entries(rules).find(([k]) => k === kind)?.[1](b);
+      r.setHeader("content-type", "application/json");
+      if (no) {
+        r.statusCode = kind === "strict" ? 422 : 400;
+        return void r.end(no.startsWith("{") ? no : JSON.stringify({ error: { message: no } }));
+      }
+      taken.get(kind)!.push(b);
+      const mail = JSON.stringify(b.messages).match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "";
+      const first = !b.messages.some((m: Body) => m.role === "tool");
+      const call = { id: "callabc12", type: "function", function: { name: "set_cells", arguments: JSON.stringify({ cells: { H2: mail } }) } };
+      const parts = (t: string) => (kind === "strict" ? [{ type: "thinking", thinking: [{ type: "text", text: "hm" }] }, { type: "text", text: t }] : t);
+      if (!b.stream)
+        return void r.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: first ? null : parts(`Written for ${mail}`), ...(kind === "thinker" ? { reasoning_content: `about ${mail}` } : {}), ...(first ? { tool_calls: [call] } : {}) }, finish_reason: first ? "tool_calls" : "stop" }] }));
+      const ev = (x: unknown) => r.write(`data: ${JSON.stringify(x)}\n\n`);
+      if (kind === "breaks") {
+        ev({ choices: [{ delta: { content: "The total" } }] });
+        ev({ error: { message: "provider went away" } });
+        return void r.end("data: [DONE]\n\n");
+      }
+      if (kind === "thinker") ev({ choices: [{ delta: { reasoning_content: `about ${mail}` } }] });
+      if (first) ev({ choices: [{ delta: { tool_calls: [{ index: 0, ...call }] } }] });
+      else ev({ choices: [{ delta: { content: parts(`Written for ${mail}`) } }] });
+      ev({ choices: [{ delta: {}, finish_reason: first ? "tool_calls" : "stop" }], usage: { prompt_tokens: 7, completion_tokens: 3 } });
+      r.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise<void>((r) => up.listen(0, "127.0.0.1", () => r()));
+  const { app } = createApp({ auth: "off", salt: "others", usersPath: null, gatewayPath: null, guardrailsPath: null, rulesPath: null } as any);
+  const sv = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => sv.once("listening", () => r()));
+  const base = `http://127.0.0.1:${(sv.address() as any).port}`;
+  const send = (p: string, b: unknown, h: Record<string, string> = {}) => fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(b) });
+  const { toChatCompletions } = await import("../src/anthropic.js");
+  assert.ok(JSON.stringify(toChatCompletions({ messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "image" }] }] }] }, "m")).includes("picture came"), "a picture left out is said so");
+  try {
+    for (const kind of kinds) {
+      const c = (await (await send("/api/gateway/connections", { kind: "custom", name: kind, apiKey: "test-only", baseUrl: `http://127.0.0.1:${(up.address() as any).port}/v1`, defaultModel: kind })).json()) as any;
+      const key = ((await (await send("/api/gateway/keys", { name: kind, connectionId: c.connection.id })).json()) as any).secret;
+      const H = { origin: "https://pivot.claude.ai", "x-api-key": key };
+      const user = { role: "user", content: "Write the email of Ingrid Thorsen, ingrid@fjord.example, in H2" };
+      const ask = (messages: unknown[], stream: boolean) => send("/v1/messages", { model: "claude-sonnet-5-5", max_tokens: 32000, stream, messages, tools: [{ name: "set_cells", description: "write", input_schema: { type: "object" } }, { type: "web_search_20250305", name: "web_search" }] }, H);
+      if (kind === "breaks") {
+        const t = await (await ask([user], true)).text();
+        assert.ok(t.includes("event: error") && t.includes("provider went away") && !t.includes("message_stop"), "a cut-off answer isn't passed off as whole");
+        continue;
+      }
+      for (const stream of [false, true]) {
+        const r1 = await ask([user], stream);
+        const t1 = await r1.text();
+        assert.equal(r1.status, 200, `${kind}: ${t1}`);
+        assert.ok(t1.includes("ingrid@fjord.example"), `${kind}: the cell gets the real value: ${t1}`);
+        const turn = [
+          user,
+          { role: "assistant", content: [{ type: "tool_use", id: "callabc12", name: "set_cells", input: { cells: { H2: "ingrid@fjord.example" } } }] },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "callabc12", content: [{ type: "search_result", title: "Sheet1", source: "H2", content: [{ type: "text", text: "ingrid@fjord.example" }] }] }, { type: "text", text: "Go on" }] }
+        ];
+        const r2 = await ask(turn, stream);
+        const t2 = await r2.text();
+        assert.equal(r2.status, 200, `${kind}: ${t2}`);
+        assert.ok(t2.includes("Writ") && t2.includes("ingrid@fjord.example"), `${kind}: ${t2}`);
+        const tool = taken.get(kind)!.at(-1).messages.find((m: Body) => m.role === "tool");
+        assert.ok(tool.content.includes("Sheet1"), "nothing a tool gave back goes missing");
+      }
+      // what was learned is kept: the last request was right the first time
+      assert.equal(asked.get(kind)!.at(-2), kind === "small" ? asked.get(kind)!.at(-2) : taken.get(kind)!.at(-2), kind);
+      assert.ok(!/ingrid|thorsen|fjord/i.test(JSON.stringify(asked.get(kind)!)), `${kind}: no request, refused ones too, held the person`);
+      assert.ok(!JSON.stringify(asked.get(kind)!).includes("web_search"), "Claude's own server tools aren't offered to others");
+      if (kind === "thinker") {
+        assert.ok(taken.get(kind)!.at(-1).messages.some((m: Body) => /^about /.test(m.reasoning_content ?? "")), "its thoughts go back to it");
+        assert.equal(taken.get(kind)!.at(-1).max_tokens, 8192);
+        // thoughts lost (a restart): it answers without thinking
+        const r3 = await ask([user, { role: "assistant", content: "Something it never said" }, { role: "user", content: "Go on" }], false);
+        assert.equal(r3.status, 200, await r3.text());
+        assert.equal(taken.get(kind)!.at(-1).thinking?.type, "disabled");
+      }
+      if (kind === "renamed") assert.equal(taken.get(kind)!.at(-1).max_completion_tokens, 32000);
+    }
+  } finally {
+    sv.close();
+    up.close();
+  }
 });

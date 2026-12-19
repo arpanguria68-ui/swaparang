@@ -60,6 +60,7 @@ export const PROVIDERS: ProviderPreset[] = [
   { id: "deepseek", label: "DeepSeek", kind: "custom", baseUrl: "https://api.deepseek.com/v1", needsKey: true, keyUrl: "https://platform.deepseek.com/api_keys" },
   { id: "xai", label: "xAI (Grok)", kind: "custom", baseUrl: "https://api.x.ai/v1", needsKey: true, keyUrl: "https://console.x.ai" },
   { id: "nvidia", label: "NVIDIA (build.nvidia.com)", kind: "custom", baseUrl: "https://integrate.api.nvidia.com/v1", needsKey: true, keyUrl: "https://build.nvidia.com" },
+  { id: "huggingface", label: "Hugging Face (open models)", kind: "custom", baseUrl: "https://router.huggingface.co/v1", needsKey: true, keyUrl: "https://huggingface.co/settings/tokens" },
   { id: "ollama", label: "Ollama on this computer", kind: "custom", baseUrl: "http://127.0.0.1:11434/v1", needsKey: false },
   { id: "lmstudio", label: "LM Studio on this computer", kind: "custom", baseUrl: "http://127.0.0.1:1234/v1", needsKey: false },
   { id: "other", label: "Another OpenAI-compatible service", kind: "custom", baseUrl: "", needsKey: false }

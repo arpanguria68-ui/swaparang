@@ -492,7 +492,7 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
   // 1b. Replay every other value the vault already knows
   for (const rec of state.vault.findCandidateRealsForText(working)) {
     if (rec.real.length < 3 || rec.handling !== "replace" || rec.concept === NAME_PART) continue; // short names: 1c
-    if (!replayable(rec.real) || guessGivesWay(state.vault, rec)) continue;
+    if ((!replayable(rec.real) && rec.concept !== "Respaced") || guessGivesWay(state.vault, rec)) continue;
     const realLower = rec.real.toLowerCase();
     if (!workingLower.includes(realLower)) continue;
 

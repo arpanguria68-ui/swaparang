@@ -25,6 +25,8 @@ import { encodeValue } from "./encoder.js";
 import { breathe } from "./limits.js";
 
 export interface TextSpan {
+  /** one of the admin's own phrases: found however it is spaced */
+  phrase?: boolean;
   text: string;
   /** label from the model: PERSON, ORG, ADDRESS, ... (free form; mapped to a Swaparang type) */
   label: string;
@@ -260,6 +262,9 @@ export class ModelUnavailableError extends Error {
   }
 }
 
+/** Vault type of a hidden phrase as it stands over a line break or with more than one space */
+export const RESPACED = "Respaced";
+
 export function textModelSeeder(detect: TextDetector, opts?: { required?: boolean; cacheSize?: number; onError?: (e: Error) => void }) {
   const cache = new Map<string, TextSpan[]>();
   const max = opts?.cacheSize ?? 2000;
@@ -292,8 +297,12 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
           const s = sp.text.trim();
           if (!usable(s, outside, state)) continue;
           const concept = conceptForLabel(sp.label);
-          if (state.vault.getByReal(concept, s)) continue;
-          const fake = encodeValue(s, concept, state, concept === "PersonName" ? { avoidNameWords: nameWordsHere } : undefined);
+          const known = state.vault.getByReal(concept, s);
+          // an admin's phrase with other spacing (a line break in it): the vault finds a value only as it was
+          // written first, so this spelling gets an entry of its own and comes back as it stands here
+          const respaced = sp.phrase === true && (/\s{2}|[\t\n]/.test(s) || (known !== undefined && known.real.toLowerCase() !== s.toLowerCase()));
+          if (known && !respaced) continue;
+          const fake = encodeValue(s, respaced ? RESPACED : concept, state, concept === "PersonName" ? { avoidNameWords: nameWordsHere } : undefined);
           if (fake && fake !== s) run.added++;
         }
       })

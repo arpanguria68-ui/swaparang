@@ -20,6 +20,7 @@ import { applyModelGuards, guardRequest, guardResponse, type GuardRule } from ".
 import type { InjectionClassifier } from "./guard-model.js";
 import type { TextModelSeeder } from "./text-model.js";
 import { postWithModel } from "./model-names.js";
+import { keepThoughts, postFitted, replyText, withThoughts } from "./model-fit.js";
 import { fetchUpstream } from "./upstream-fetch.js";
 import type { SheetTable } from "./types.js";
 import { cloakImage, DocumentBlockedError, UNCHECKABLE_DOCUMENT, UNCHECKABLE_IMAGE, type OcrClient } from "./image-cloak.js";
@@ -160,7 +161,12 @@ function collectAnthropic(body: Record<string, unknown>, key: InternalKey, err: 
       }
       // what a document is called and is about can name someone too
       if (b.type === "document" && b.source?.type !== "base64") for (const f of ["title", "context"]) if (typeof b[f] === "string") slots.push({ scope: "data", get: () => String(b[f]), set: (v) => (b[f] = v) });
-      // thinking / redacted_thinking / server tool blocks: passed through untouched
+      // any other part the app wrote (search_result, …): whatever text it carries
+      if (scope !== "trusted" && !["text", "tool_result", "tool_use", "document", "image"].includes(b.type ?? "")) {
+        for (const f of ["title", "source", "context", "text", "content"]) if (typeof b[f] === "string") slots.push({ scope: "data", tool, get: () => String(b[f]), set: (v) => (b[f] = v) });
+        if (Array.isArray(b.content)) walkContent(b.content, "data", false, tool);
+      }
+      // the AI's own thinking / redacted_thinking / server tool blocks: passed through untouched
     }
   };
   msgs.forEach((m, i) => {
@@ -210,6 +216,20 @@ function textOf(content: string | Block[] | undefined): string {
   return (content ?? []).filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n");
 }
 
+/** What a tool gave back, as text: parts Chat Completions has no place for are written out or named, never dropped unsaid */
+function resultText(content: string | Block[] | undefined): string {
+  if (typeof content === "string") return content;
+  return (content ?? [])
+    .map((b) =>
+      b?.type === "text" ? String(b.text ?? "")
+      : b?.type === "search_result" ? [b.title, b.source, resultText(b.content as Block[])].filter((x) => typeof x === "string" && x).join("\n")
+      : b?.type === "document" && b.source?.type === "text" ? String(b.source.data ?? "")
+      : b?.type === "image" ? "[A picture came with this result. It can't be passed on to this model.]"
+      : "")
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function toChatCompletions(body: Record<string, unknown>, model: string): Record<string, unknown> {
   const messages: OAIMessage[] = [];
   const sys = typeof body.system === "string" ? body.system : textOf(body.system as Block[]);
@@ -227,7 +247,7 @@ export function toChatCompletions(body: Record<string, unknown>, model: string):
     } else {
       // tool results become "tool" messages, in order; remaining text / images form one user message
       for (const b of blocks.filter((x) => x.type === "tool_result")) {
-        const content = typeof b.content === "string" ? b.content : textOf(b.content as Block[]);
+        const content = resultText(b.content as string | Block[]);
         messages.push({ role: "tool", tool_call_id: String(b.tool_use_id ?? ""), content: b.is_error ? `Error: ${content}` : content });
       }
       const parts: Array<Record<string, unknown>> = [];
@@ -235,6 +255,7 @@ export function toChatCompletions(body: Record<string, unknown>, model: string):
         if (b.type === "text") parts.push({ type: "text", text: b.text ?? "" });
         else if (b.type === "image" && b.source?.type === "base64") parts.push({ type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } });
         else if (b.type === "document" && b.source?.type === "text") parts.push({ type: "text", text: b.source.data ?? "" });
+        else if (b.type === "search_result") parts.push({ type: "text", text: resultText([b]) });
       }
       if (parts.length) messages.push({ role: "user", content: parts.every((p) => p.type === "text") ? parts.map((p) => p.text).join("\n") : parts });
     }
@@ -265,7 +286,8 @@ export function fromChatCompletion(json: Record<string, unknown>, model: string)
   const choice = (json.choices as Array<{ message?: OAIMessage; finish_reason?: string }> | undefined)?.[0];
   const msg = choice?.message ?? { role: "assistant", content: "" };
   const content: Block[] = [];
-  if (typeof msg.content === "string" && msg.content) content.push({ type: "text", text: msg.content });
+  const said = replyText(msg.content);
+  if (said) content.push({ type: "text", text: said });
   for (const tc of msg.tool_calls ?? []) {
     const fn = tc.function as { name?: string; arguments?: string } | undefined;
     let input: unknown = {};
@@ -403,7 +425,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
       replaced = seeded;
       for (const [i, s] of slots.entries()) {
         if (!texts[i].trim()) continue;
-        const enc = await encodeRepeated(texts[i], state, { maxRows: s.tool ? tableRowLimit() : undefined });
+        const enc = await encodeRepeated(texts[i], state, { maxRows: s.tool && !req.headers.origin ? tableRowLimit() : undefined /* an app in a web page (Claude in Excel) can't run code over the rest */ });
         replaced += enc.matchCount;
         s.set(enc.cloaked);
       }
@@ -547,11 +569,13 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         if (!res.writableFinished) abort.abort();
       });
       const timeout = setTimeout(() => abort.abort(), 10 * 60_000);
+      const where = `${key.owner}\n${conn.id}`;
       const call = async (base: string, path: string, headers: Record<string, string>, body: Record<string, unknown>) => {
         let up: globalThis.Response;
         let hint: string | undefined;
         try {
-          const r = await postWithModel(conn.id, base + path, base, headers, body, abort.signal);
+          const post = (b: Record<string, unknown>) => postWithModel(conn.id, base + path, base, headers, b, abort.signal);
+          const r = native ? await post(body) : await postFitted(`${conn.id}\n${model}`, body, post);
           ({ up, hint } = r);
           if (rec) rec.model = r.model;
         } catch (err) {
@@ -587,7 +611,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         up = await call(base, "/messages", headers, { ...fwd, model });
       } else {
         const { base, headers } = ctx.upstream(conn);
-        up = await call(base, "/chat/completions", headers, toChatCompletions(fwd, model) as Record<string, unknown>);
+        up = await call(base, "/chat/completions", headers, withThoughts(where, toChatCompletions(fwd, model)));
       }
 
       // ---------- non-streamed
@@ -596,6 +620,8 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         const raw = (await up.json()) as Record<string, unknown>;
         providerDone();
         const msg = native ? raw : fromChatCompletion(raw, model);
+        const said = native ? undefined : (raw.choices as Array<{ message?: Record<string, unknown> }> | undefined)?.[0]?.message;
+        if (said) keepThoughts(where, { ...said, content: replyText(said.content) }, said.reasoning_content);
         if (rec) {
           rec.reply = ((msg.content as Block[] | undefined) ?? []).map((b) => (b.type === "text" && typeof b.text === "string" ? b.text : "")).join("");
           const u = msg.usage as { input_tokens?: number; output_tokens?: number } | undefined;
@@ -674,6 +700,8 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
           const tools = new Map<number, { index: number; id: string; name: string; args: string }>();
           let stopReason = "end_turn";
           let usage = { input_tokens: 0, output_tokens: 0 };
+          let thought = "";
+          let spoken = "";
           const closeText = () => {
             if (textIndex < 0) return;
             const rest = decoderFor(textIndex).flush() + noteNow();
@@ -689,13 +717,18 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
             } catch {
               continue;
             }
+            // a service that fails half way says so in the stream: an app would take the rest for the whole answer
+            const failed = (chunk as { error?: { message?: string } | string }).error;
+            if (failed) throw makeError(502, `${conn.name}: ${typeof failed === "string" ? failed : failed.message ?? "the answer was cut off"}`, "api_error");
             if (chunk.usage) usage = { input_tokens: chunk.usage.prompt_tokens ?? 0, output_tokens: chunk.usage.completion_tokens ?? 0 };
             const ch = chunk.choices?.[0];
             if (!ch) continue;
             const d = ch.delta as Record<string, unknown> | undefined;
             if (d && (d.content || (d.tool_calls as unknown[] | undefined)?.length || d.reasoning_content || d.reasoning)) markFirstToken(rec);
-            const text = ch.delta?.content;
-            if (typeof text === "string" && text) {
+            if (typeof d?.reasoning_content === "string") thought += d.reasoning_content;
+            const text = replyText(ch.delta?.content);
+            if (text) {
+              spoken += text;
               if (textIndex < 0) {
                 textIndex = nextIndex++;
                 send("content_block_start", { type: "content_block_start", index: textIndex, content_block: { type: "text", text: "" } });
@@ -723,8 +756,9 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
             send("content_block_delta", { type: "content_block_delta", index: t.index, delta: { type: "input_json_delta", partial_json: fixCommand(t.name, decodeJsonText(t.args || "{}", decodeOut)) } });
             send("content_block_stop", { type: "content_block_stop", index: t.index });
           }
+          keepThoughts(where, { content: spoken, tool_calls: [...tools.values()] }, thought);
           if (tools.size && stopReason === "end_turn") stopReason = "tool_use";
-          send("message_delta", { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } });
+          send("message_delta", { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage });
           send("message_stop", { type: "message_stop" });
         }
       } finally {

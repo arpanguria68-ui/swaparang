@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { SwaparangState, NAME_PART } from "./cache.js";
 import { classifyColumns, ontology } from "./context.js";
-import { encodePayload, encodeTexts, nameFirst, encodeValue, replayable } from "./encoder.js";
+import { encodePayload, encodeText, encodeTexts, nameFirst, encodeValue, replayable } from "./encoder.js";
 import { PLAIN_NUMBER, UNREAD } from "./column-totals.js";
 import { isPartyHeader, valueRules } from "./column-values.js";
 import { effectiveHandling } from "./compliance.js";
@@ -425,4 +425,20 @@ export class SwaparangEngine {
       c.outRow[column] = marks.get(own)!;
     }
   }
+}
+
+/**
+ * A masked sheet with its tab name and headings masked too: tabs are named after clients ("Ilkay Thorsen
+ * 98…"), and people and projects head columns. Ordinary headings come out as they are.
+ */
+export async function withMaskedLabels<T extends { columns: ColumnProfile[]; cloakedRows: Row[] }>(sheetName: string, out: T, state: SwaparangState): Promise<T & { sheetName: string }> {
+  const mask = async (t: string) => (await encodeText(t, state)).cloaked;
+  const names = await Promise.all(out.columns.map((c) => mask(c.name)));
+  const named = { ...out, sheetName: await mask(sheetName) };
+  if (names.every((n, i) => n === out.columns[i].name)) return named;
+  return {
+    ...named,
+    columns: out.columns.map((c, i) => ({ ...c, name: names[i] })),
+    cloakedRows: out.cloakedRows.map((r) => Object.fromEntries(out.columns.map((c, i) => [names[i], r[c.name]])) as Row)
+  };
 }

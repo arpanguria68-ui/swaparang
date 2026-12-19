@@ -55,6 +55,7 @@ services:
       - PORT=8787
       - SWAPARANG_ALLOWED_HOSTS=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}},${SWAPARANG_OLD_DOMAIN:-}
       - SWAPARANG_ALLOWED_ORIGINS=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}}
+      - SWAPARANG_APP_ORIGINS=${APP_ORIGINS:-https://pivot.claude.ai}
       # One proxy hop (Caddy): real client IPs for throttles, Secure cookies over HTTPS
       - SWAPARANG_TRUST_PROXY=1
       # Guest mode: a Cloudflare Turnstile check before each new guest sandbox (both keys, or neither)

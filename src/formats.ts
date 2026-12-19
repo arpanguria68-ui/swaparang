@@ -310,12 +310,28 @@ export function parsePlainTextData(text: string, sheetName = "TextNotes"): Sheet
 /**
  * Unified format router matching Excel's canonical SheetTable[] shape across XLSX, CSV/TSV, JSON, XML, SQL, and TXT.
  */
+/**
+ * A text file's words, in whatever encoding it was saved. Excel's "Unicode" exports are UTF-16: read as
+ * UTF-8 every letter is followed by an unseen zero, so no rule knows a name or a number, and an AI still does.
+ */
+export function readText(file: Buffer): string {
+  const utf16 = file[0] === 0xff && file[1] === 0xfe ? "utf-16le" : file[0] === 0xfe && file[1] === 0xff ? "utf-16be" : file.length > 3 && !file[1] && !file[3] && file[0] && file[2] ? "utf-16le" : file.length > 3 && !file[0] && !file[2] && file[1] && file[3] ? "utf-16be" : undefined;
+  if (utf16) return new TextDecoder(utf16).decode(file);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file);
+  } catch {
+    return new TextDecoder("windows-1252").decode(file); // older Windows programs: "José"
+  }
+}
+
 export async function ingestAnyInput(
   input: string | Buffer,
   filename = "data.csv"
 ): Promise<SheetTable[]> {
   const lower = filename.toLowerCase();
-  if (lower.endsWith(".xlsx") || lower.endsWith(".xlsm")) {
+  // a workbook under another name ("report.csv") is still a workbook
+  const zip = Buffer.isBuffer(input) && input.subarray(0, 4).equals(Buffer.from("PK\x03\x04"));
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xlsm") || (zip && !isWord(lower))) {
     const buf = Buffer.isBuffer(input) ? input : Buffer.from(input, "utf8");
     return parseXlsxBuffer(buf);
   }
@@ -325,7 +341,7 @@ export async function ingestAnyInput(
     return [parsePlainTextData(read.text, filename.replace(/\.[^.]+$/, "") || "Document")];
   }
 
-  const text = Buffer.isBuffer(input) ? input.toString("utf8") : input;
+  const text = Buffer.isBuffer(input) ? readText(input) : input;
   const trimmed = text.trim();
   // Prose files: one line per row, before any content sniffing. Read as CSV, every line lost what came
   // after its first comma; a Markdown file opening with "[link](...)" or "<div>" isn't JSON or XML either

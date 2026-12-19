@@ -13,7 +13,7 @@ import {
   type Tool
 } from "@modelcontextprotocol/sdk/types.js";
 import { SwaparangState } from "./cache.js";
-import { SwaparangEngine } from "./engine.js";
+import { SwaparangEngine, withMaskedLabels } from "./engine.js";
 import { currentToolName, toolNames } from "./legacy-names.js";
 import { decodeText } from "./decoder.js";
 import { encodeText } from "./encoder.js";
@@ -26,7 +26,7 @@ import { classifyColumns, ontology } from "./context.js";
 import { noteOpenLabels } from "./open-labels.js";
 import { SchemaStore, schemaFingerprint } from "./schema-store.js";
 import { sampleRows } from "./stream.js";
-import { ingestAnyInput, normalizeTableCells, serializeToCsv } from "./formats.js";
+import { readText, ingestAnyInput, normalizeTableCells, serializeToCsv } from "./formats.js";
 import { DEFAULT_RULES, evaluateText, guardRequest, type GuardRule } from "./guardrails.js";
 import type { ColumnProfile, ColumnRule, Row, SheetTable } from "./types.js";
 
@@ -605,8 +605,8 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     const name = path.basename(real);
     if (!TABLE_EXT.test(name)) throw new ToolError("Column rules apply to spreadsheets and data files (xlsx, csv, tsv, json, xml, sql).");
     const tables = await ingestAnyInput(fs.readFileSync(real), name);
-    const wanted = pickSheets(tables, args.sheet);
-    if (wanted.length === 0) throw new ToolError(`No sheet named "${String(args.sheet)}". Sheets: ${tables.map((t) => t.sheetName).join(", ")}`);
+    const wanted = pickSheets(tables, typeof args.sheet === "string" ? realLabel(args.sheet) : args.sheet);
+    if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     return { name, tables: wanted };
   }
 
@@ -638,14 +638,21 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     return text(JSON.stringify(out.length === 1 ? out[0].files : out, null, 2));
   }
 
+  /** A tab name or heading as the model may see it, and back when it names one in a call */
+  const shownLabel = async (t: string) => (await encodeText(t, state)).cloaked;
+  const realLabel = (t: string) => decodeText(t, state).restored;
+  const noSheet = async (sheet: unknown, tables: SheetTable[]) =>
+    new ToolError(`No sheet named "${String(sheet)}". Sheets: ${(await Promise.all(tables.map((t) => shownLabel(t.sheetName)))).join(", ")}`);
+
   async function inspectFile(args: Record<string, unknown>): Promise<CallToolResult> {
     const { name, tables } = await loadTable(args);
-    const out = tables.map((t) => ({
-      sheet: t.sheetName,
+    if (opts.tableSeeder) await opts.tableSeeder(tables, state);
+    const out = await Promise.all(tables.map(async (t) => ({
+      sheet: await shownLabel(t.sheetName),
       rows: t.rows.length,
       savedRules: !!opts.schemaStore?.get(t.headers),
-      columns: describeColumns(t)
-    }));
+      columns: await Promise.all(describeColumns(t).map(async (c) => ({ ...c, column: await shownLabel(c.column) })))
+    })));
     return text(
       `[Columns of ${name}: values are never shown, "looksLike" is their shape (A = letter, 0 = digit)]\n${JSON.stringify(out, null, 2)}\n` +
         "To change how columns are treated, ask the user and call set_column_rules, or call ask_column_rules to ask them with a form."
@@ -655,6 +662,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
   async function setColumnRules(args: Record<string, unknown>): Promise<CallToolResult> {
     const { name, tables } = await loadTable(args);
     if (!Array.isArray(args.rules) || args.rules.length === 0) throw new ToolError("rules must be a non-empty list.");
+    args = { ...args, rules: args.rules.map((r) => (r && typeof r.column === "string" ? { ...r, column: realLabel(r.column) } : r)) };
     const remember = args.remember !== false;
     const lines: string[] = [];
     for (const t of tables) {
@@ -667,7 +675,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     const unknown = (args.rules as Array<{ column: string }>).filter((r) => !tables.some((t) => t.headers.includes(r.column))).map((r) => r.column);
     if (unknown.length) lines.push(`Not found: ${unknown.join(", ")}`);
     lines.push(remember && opts.schemaStore ? "Saved for files with the same columns." : "Applied for this session.");
-    return text(lines.join("\n"));
+    return text(await shownLabel(lines.join("\n")));
   }
 
   const ACTION_CHOICES = [
@@ -726,7 +734,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
           cols.map((c) => `- ${c.column}: Swaparang thinks ${c.detected} (${c.certainty}), looks like ${c.looksLike.join(" | ")}`).join("\n")
       );
     }
-    return text(lines.join("\n\n"));
+    return text(await shownLabel(lines.join("\n\n")));
   }
 
   /** Opened once: the file that was checked is the file that is read, also if another takes its place meanwhile */
@@ -760,7 +768,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     if (TEXT_EXT.test(name) || isWord(name)) {
       let plain: string;
       try {
-        plain = isWord(name) ? readWord(file).text : file.toString("utf8");
+        plain = isWord(name) ? readWord(file).text : readText(file);
       } catch (e) {
         throw e instanceof PdfError ? new ToolError(e.message) : e;
       }
@@ -771,8 +779,8 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     if (!TABLE_EXT.test(name)) throw new ToolError("Unsupported file type. Swaparang reads xlsx, xlsm, csv, tsv, json, jsonl, xml, sql, docx, txt and md.");
 
     const tables = await ingestAnyInput(file, name);
-    const wanted = pickSheets(tables, args.sheet);
-    if (wanted.length === 0) throw new ToolError(`No sheet named "${String(args.sheet)}". Sheets: ${tables.map((t) => t.sheetName).join(", ")}`);
+    const wanted = pickSheets(tables, typeof args.sheet === "string" ? realLabel(args.sheet) : args.sheet);
+    if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     const limited = wanted.map((t) => ({ ...t, rows: t.rows.slice(0, maxRows) }));
     if (opts.tableSeeder) await opts.tableSeeder(limited, state);
     const pre = guardRequest("", limited, rules);
@@ -791,13 +799,13 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
         if (asked) profiles = profilesFor(t);
       }
       const { rules: columnRules, fromUser, fromModel } = await rulesForTable(t, profiles);
-      const out = await engine.cloakTable(t, { columnRules });
+      const out = await withMaskedLabels(wanted[i].sheetName, await engine.cloakTable(t, { columnRules }), state);
       const csv = serializeToCsv(out.columns.map((c) => c.name), out.cloakedRows);
-      parts.push(renderSheet(name, wanted[i].sheetName, csv, out.cloakedRows.length, wanted[i].rows.length));
+      parts.push(renderSheet(name, out.sheetName, csv, out.cloakedRows.length, wanted[i].rows.length));
       if (fromUser || fromModel) parts.push(`[Swaparang column rules: ${fromUser} set by the user, ${fromModel} from the local model]`);
       const open = unsure().filter((p) => !Object.hasOwn(columnRules, p.name));
-      const scanned = open.filter((p) => p.action === "ignore").map((p) => p.name);
-      const probable = open.filter((p) => p.action !== "ignore").map((p) => `${p.name} as ${labelFor(p.concept)}`);
+      const scanned = await Promise.all(open.filter((p) => p.action === "ignore").map((p) => shownLabel(p.name)));
+      const probable = await Promise.all(open.filter((p) => p.action !== "ignore").map(async (p) => `${await shownLabel(p.name)} as ${labelFor(p.concept)}`));
       if (scanned.length > 0 || probable.length > 0) {
         parts.push(
           `[Swaparang is not sure about some columns.` +

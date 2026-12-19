@@ -126,6 +126,11 @@ const THINGS = new Set(
 
 const CUE_BEFORE =
   /(?:referred\s+by|ref(?:\.|erred)?\s+by|by|from|with|to|contact(?:ed)?|called|met|spoke\s+(?:to|with)|cc|attn:?|attention:?|customer|client|patient|nominee|guardian|applicant|employee|candidate|father|mother|husband|wife|spouse|son\s+of|daughter\s+of|s\/o|d\/o|w\/o|c\/o|name:?)\s+$/i;
+/** "Ramesh ji", "Kavita-ji", "Suresh garu"; not "Namaste ji" or "Haan ji" */
+const HONORIFIC_AFTER = /^[ -](?:ji|sahab|saheb|sahib|garu|bhai|didi)(?![\p{L}\p{N}])/iu;
+/** "Ask Ilkay Thorsen on 98…", "Ilkay Thorsen (mobile: 98…)", "Ilkay Thorsen <i.t@…>": somebody who can be reached */
+const REACHED_AFTER = /^(?:,|:)? ?(?:(?:on|at|via) |[(<] ?|- ?)?(?:(?:on|at|his|her|their|the) ){0,2}(?:(?<=(?:on|at) )|(?:phone|mobile|mob|cell|tel|ph|whatsapp)\.? ?(?:no\.?|number)?[:=]? ?(?:is )?)(?!\d{4}-\d\d)\+?\d[\d -]{7,16}\d(?!\d)|^(?:,|:)? ?(?:(?:on|at|via) |[(<] ?|- ?)?(?:e-?mail(?: id| address)?[:=]? ?(?:is )?)?[\w.+-]{2,64}@[\w-]+\.\w/i;
+const NOT_BEFORE_JI = /^(?:ha+n?|ji|namast[ea]y?|namaskar|pranam|ac+h+a|theek|thik|nahi+n?|na|guru|mata|pita|swami|pandit|doctor|master|bhai|didi|behen|bhabhi|chach[ai]|mam[ai]|dad[ai]|nan[ai]|aap|arre|are|suno|dekho|hello|hi|hey|ok(?:ay)?|yes|no|sorry|thanks?|please|sir|madam|bol(?:o|iye)?|kyun?|kya|aur|lekin|par|toh?|shukriya|dhanyavaad|beta|yaar)$/i;
 const HONORIFIC_BEFORE = new RegExp(`(?:^|[^A-Za-z])(?:${[...HONORIFICS].join("|")})\\.?\\s+$`, "i");
 
 const TOKEN = String.raw`[A-Z][a-z]+(?:['\-][A-Za-z]+)?`;
@@ -190,6 +195,8 @@ function judge(text: string, run: Word[]): Run {
   const runStart = tokens[0].start;
   // Leading honorific inside the run ("Mr Rahul Mehta")
   let honorific = HONORIFIC_BEFORE.test(before(text, runStart));
+  const end = endOf(tokens[tokens.length - 1]);
+  if (HONORIFIC_AFTER.test(text.slice(end, end + 12)) && !NOT_BEFORE_JI.test(tokens[tokens.length - 1].word)) honorific = true;
   while (tokens.length > 0 && HONORIFICS.has(norm(tokens[0].word))) {
     honorific = true;
     tokens.shift();
@@ -221,7 +228,8 @@ function judge(text: string, run: Word[]): Run {
     honorific ||
     (multi && isSurname(tokens[tokens.length - 1])) ||
     (multi && !thing && isFirstName(tokens[0])) ||
-    (multi && cue);
+    (multi && cue) ||
+    (multi && REACHED_AFTER.test(text.slice(end, end + 110)));
   return { words: tokens, isName };
 }
 

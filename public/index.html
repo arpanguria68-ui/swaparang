@@ -231,7 +231,7 @@
                     <option value="lmstudio">Local model (LM Studio)</option>
                     <option value="openai">OpenAI</option>
                     <option value="anthropic">Anthropic</option>
-                    <option value="custom">Custom OpenAI-compatible endpoint</option>
+                    <option value="custom">NVIDIA, Hugging Face, DeepSeek, Mistral or another service</option>
                   </select>
                 </div>
                 <div>
@@ -240,6 +240,16 @@
                 </div>
               </div>
               <label class="field-label" for="gwConnBase" id="gwConnBaseLabel">Base URL (optional: blank uses the server's LM Studio)</label>
+              <datalist id="gwServices">
+                <option value="https://integrate.api.nvidia.com/v1">NVIDIA</option>
+                <option value="https://router.huggingface.co/v1">Hugging Face</option>
+                <option value="https://api.deepseek.com/v1">DeepSeek</option>
+                <option value="https://api.mistral.ai/v1">Mistral</option>
+                <option value="https://api.groq.com/openai/v1">Groq</option>
+                <option value="https://openrouter.ai/api/v1">OpenRouter</option>
+                <option value="https://generativelanguage.googleapis.com/v1beta/openai">Google Gemini</option>
+                <option value="https://api.x.ai/v1">xAI (Grok)</option>
+              </datalist>
               <input id="gwConnBase" maxlength="300" autocomplete="off" placeholder="http://localhost:1234/v1" />
               <label class="field-label" for="gwConnKey" id="gwConnKeyLabel">API key (optional for a local model)</label>
               <input id="gwConnKey" type="password" maxlength="500" autocomplete="off" placeholder="Stored encrypted; never shown again" />
@@ -869,7 +879,7 @@
         </div>
       </section>
 
-      <section class="view" data-view="review" data-title="Review queue" data-sub="Words the decision model was unsure about, and misses people reported. Label them, then export fine-tuning rows.">
+      <section class="view" data-view="review" data-title="Review queue" data-sub="Words the decision model was unsure about, and misses people reported. Answer Personal and Swaparang remembers the word.">
         <div class="card eval-card" id="reviewCard">
           <div class="card-head">
             <div>
@@ -882,6 +892,7 @@
                 <option value="open">Open</option>
                 <option value="judged">Judged by model</option>
                 <option value="labelled">Labelled</option>
+                <option value="remembered">Remembered</option>
               </select>
               <button id="reviewRefreshBtn" class="btn small">Refresh</button>
               <button id="reviewJudgeBtn" class="btn small">Ask judge model (10)</button>
@@ -890,7 +901,7 @@
             </div>
           </div>
           <div class="eval-kpis" id="reviewKpis" aria-live="polite"></div>
-          <div class="subtitle" id="reviewNote" style="margin:6px 0 10px;">The real text around each word is kept encrypted on this server and shown only to admins. Exported rows swap every personal value for a stand-in.</div>
+          <div class="subtitle" id="reviewNote" style="margin:6px 0 10px;">The real text around each word is kept encrypted on this server and shown only to admins. Exported rows swap every personal value for a stand-in. After Undo, people who already used the word keep their stand-in for it.</div>
           <div id="reviewItems"></div>
         </div>
         <div class="card" style="margin-top:14px;">

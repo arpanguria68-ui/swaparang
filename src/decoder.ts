@@ -132,6 +132,28 @@ function replySections(text: string): string[] {
   return out;
 }
 
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ł/gi, "l").replace(/đ/gi, "d").replace(/ø/gi, "o").replace(/ı/g, "i").toLowerCase();
+
+/**
+ * Which stand-ins unredactReply could find in a text. It tries each one at every letter, so the thousands a person
+ * gets from one large file would hold up the server for seconds, though only those whose words are all in the text
+ * can match. It also finds three things that are not the whole stand-in: a long code cut short or with another end,
+ * the town or the postcode of "Pune 411001" alone, and 02/05/2026 written out ("2 mai 2026").
+ */
+function mayStandIn(text: string): (fake: string) => boolean {
+  const hay = plain(text);
+  const has = (w: string) => hay.includes(w);
+  return (fake) => {
+    const words = plain(fake).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (words.every(has)) return true;
+    if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(fake)) return has(words[2]);
+    for (const [code, town] of [[words.at(-1)!, words.slice(0, -1)], [words[0], words.slice(1)]] as Array<[string, string[]]>) {
+      if (/^\d{4,6}$/.test(code) && town.length && (has(code) || town.every(has))) return true;
+    }
+    return fake.length >= 16 && !/\s/.test(fake) && text.includes(fake.slice(0, Math.max(16, Math.ceil(fake.length * 0.75))));
+  };
+}
+
 export function decodeText(
   cloakedText: string,
   state: SwaparangState,
@@ -219,7 +241,8 @@ export function decodeText(
       const unredacted = sections
         .map((s) => {
           const omVault: OpenMasqVault = {};
-          for (const rec of sections.length > 1 ? state.vault.findCandidateFakesForText(s) : records) if (rec.concept !== NAME_PART && !hasHindi(rec.fake)) omVault[rec.fake] = rec.real;
+          const may = mayStandIn(s);
+          for (const rec of sections.length > 1 ? state.vault.findCandidateFakesForText(s) : records) if (rec.concept !== NAME_PART && !hasHindi(rec.fake) && may(rec.fake)) omVault[rec.fake] = rec.real;
           return unredactReply(s, omVault);
         })
         .join("");

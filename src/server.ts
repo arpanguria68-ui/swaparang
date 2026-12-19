@@ -33,12 +33,12 @@ import { DEFAULT_RULES, GuardrailStore, guardRequest, guardResponse, mergeReport
 import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, guardModelStatus, warmGuardModel, type InjectionClassifier } from "./guard-model.js";
 import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextModelSeeder } from "./text-model.js";
 import { promptSeederFromEnv } from "./prompt-models.js";
-import { reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, trainingRows, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
+import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, trainingRows, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
 import { setHealthRules } from "./health.js";
-import { blockGuardRules, blockLines, describeUserRules, hiddenWordsTableSeeder, hideDetector, hideLines, parseUserRules, rulesFromFields, toMarkdown, type UserRules } from "./user-rules.js";
+import { blockGuardRules, blockLines, describeUserRules, hiddenWordsTableSeeder, hideDetector, hideLines, parseUserRules, refuseCatchAll, rulesFromFields, toMarkdown, type UserRules } from "./user-rules.js";
 import { encodeText } from "./encoder.js";
 import crypto from "node:crypto";
 import { MetricsStore } from "./metrics.js";
@@ -214,22 +214,30 @@ export function createApp(opts?: {
   let userRules: UserRules | undefined =
     rulesPath && fs.existsSync(rulesPath) ? parseUserRules(fs.readFileSync(rulesPath, "utf8"), path.basename(rulesPath), { allowEmpty: true }) : undefined;
   let fileGuardRules: GuardRule[] = [];
-  // Review queue (SWAPARANG_REVIEW_CAPTURE=1): words the decision model was unsure about, kept encrypted
+  // Review queue: misses people report and (SWAPARANG_REVIEW_CAPTURE=1) words the decision model was unsure about, kept encrypted
   // for an admin or a judge model to answer, then exported as fine-tuning rows (src/review-queue.ts)
   const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined });
   const judgeConfig = judgeConfigFromEnv(process.env);
-  if (reviewQueue) console.log(`[swaparang] Review queue on: unsure words (P ${reviewQueue.band[0]} to ${reviewQueue.band[1]}) kept ${reviewQueue.ttlMs / 86_400_000} days${judgeConfig ? `, judge ${judgeConfig.model} (${judgeSeesClear(judgeConfig) ? "sees words" : "sees shapes only"})` : ""}`);
-  const misreadOpts = reviewQueue ? misreadOptionsFromEnv(process.env) : undefined;
+  const capturing = capturesTraffic(process.env);
+  if (capturing) console.log(`[swaparang] Review queue on: unsure words (P ${reviewQueue.band[0]} to ${reviewQueue.band[1]}) kept ${reviewQueue.ttlMs / 86_400_000} days${judgeConfig ? `, judge ${judgeConfig.model} (${judgeSeesClear(judgeConfig) ? "sees words" : "sees shapes only"})` : ""}`);
+  const misreadOpts = capturing ? misreadOptionsFromEnv(process.env) : undefined;
   const ocrBase = opts?.ocr ?? ocrClientFromEnv(process.env);
   // repeat images (a chat resends earlier ones every turn) are read once; misread capture sees first reads only
-  const ocrCaptured = ocrBase && reviewQueue && misreadOpts ? withMisreadCapture(ocrBase, reviewQueue, misreadOpts) : ocrBase;
+  const ocrCaptured = ocrBase && misreadOpts ? withMisreadCapture(ocrBase, reviewQueue, misreadOpts) : ocrBase;
   const ocrClient = ocrCaptured ? cachedOcr(ocrCaptured, { max: Number(process.env.OCR_CACHE_IMAGES) || undefined }) : undefined;
-  if (ocrBase && reviewQueue && misreadOpts) console.log("[swaparang] Review queue also keeps image lines the OCR may have misread (SWAPARANG_REVIEW_OCR=0 to stop)");
-  const onDecision = reviewQueue ? (traces: Parameters<typeof reviewQueue.fromDecision>[0], text: string) => void reviewQueue.fromDecision(traces, text) : undefined;
+  if (ocrBase && misreadOpts) console.log("[swaparang] Review queue also keeps image lines the OCR may have misread (SWAPARANG_REVIEW_OCR=0 to stop)");
+  const onDecision = capturing ? (traces: Parameters<typeof reviewQueue.fromDecision>[0], text: string) => void reviewQueue.fromDecision(traces, text) : undefined;
   let seeder: TextModelSeeder | undefined;
   let firstBuild = true;
+  // the saved words plus the slip-outs an admin confirmed; only the saved ones are shown on the Hidden words page
+  const withRemembered = (r: UserRules | undefined): UserRules | undefined => {
+    const more = reviewQueue.remembered();
+    return more.length ? { keep: [], block: [], guidance: "", source: "review queue", ...r, hide: [...(r?.hide ?? []), ...more] } : r;
+  };
+  let hiding: UserRules | undefined;
   const applyRules = (r: UserRules | undefined) => {
-    seeder = promptSeederFromEnv(process.env, { textDetector: opts?.textDetector, rules: r ?? null, onDecision, log: firstBuild ? (l) => console.log(`[swaparang] ${l}`) : undefined });
+    hiding = withRemembered(r);
+    seeder = promptSeederFromEnv(process.env, { textDetector: opts?.textDetector, rules: hiding ?? null, onDecision, log: firstBuild ? (l) => console.log(`[swaparang] ${l}`) : undefined });
     firstBuild = false;
     userRules = r;
     setHealthRules(r);
@@ -442,7 +450,7 @@ export function createApp(opts?: {
   // so the local models read them too (the rules alone miss things like a street written in a sentence);
   // spreadsheet columns keep their column rules. Bounded so a long log doesn't stall the request.
   const PROSE_MODEL_LINES = 200;
-  const seedHiddenWords = hiddenWordsTableSeeder(() => userRules);
+  const seedHiddenWords = hiddenWordsTableSeeder(() => hiding);
   const seedProse = async (tables: SheetTable[], res: Response): Promise<SheetTable[]> => {
     const g = guestOf(res);
     const st = stateOf(res);
@@ -514,6 +522,11 @@ export function createApp(opts?: {
     ...(codespacesHost() ? [codespacesHost()!] : [])
   ]);
   const allowedOrigins = parseList(opts?.allowedOrigins ?? process.env.SWAPARANG_ALLOWED_ORIGINS);
+  // Apps that call the gateway from a web page: Claude's add-ins for Excel, Word and PowerPoint run on pivot.claude.ai.
+  // They reach only the AI addresses, which take a Swaparang key and never the sign-in cookie. "off" lets none in.
+  const appOrigins = parseList(process.env.SWAPARANG_APP_ORIGINS || "https://pivot.claude.ai");
+  const APP_PATH = /^\/(?:anthropic\/)?v1\/(?:models|messages(?:\/count_tokens)?)$/;
+  const appCors = cors({ origin: appOrigins, methods: ["GET", "POST"], maxAge: 600 });
 
   app.use((req, res, next) => {
     // Host check blocks DNS-rebinding attacks (attacker domain resolving to 127.0.0.1)
@@ -525,6 +538,7 @@ export function createApp(opts?: {
     }
     // Origin check blocks cross-site reads and CSRF from other websites open in the same browser
     const origin = req.headers.origin;
+    if (origin && appOrigins.includes(origin) && APP_PATH.test(req.path)) return appCors(req, res, next);
     if (origin && !allowedOrigins.includes(origin)) {
       let sameOrigin = false;
       try {
@@ -597,6 +611,7 @@ export function createApp(opts?: {
     documents,
     onCall: onGatewayCall,
     ownerAllowance: authOff ? undefined : ownerAllowance,
+    tableSeeder: seedHiddenWords,
     ownerGate
   });
 
@@ -1996,9 +2011,11 @@ export function createApp(opts?: {
     const body = (req.body ?? {}) as Record<string, unknown>;
     let r: UserRules;
     try {
-      r = typeof body.file === "string"
-        ? parseUserRules(body.file, typeof body.fileName === "string" ? body.fileName : "your file", { allowEmpty: true })
-        : rulesFromFields(body as Parameters<typeof rulesFromFields>[0]);
+      r = refuseCatchAll(
+        typeof body.file === "string"
+          ? parseUserRules(body.file, typeof body.fileName === "string" ? body.fileName : "your file", { allowEmpty: true })
+          : rulesFromFields(body as Parameters<typeof rulesFromFields>[0])
+      );
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
       return;
@@ -2032,7 +2049,7 @@ export function createApp(opts?: {
     let r = wordsOf(res);
     if (body.draft) {
       try {
-        r = rulesFromFields(body.draft);
+        r = refuseCatchAll(rulesFromFields(body.draft));
       } catch (e) {
         res.status(400).json({ error: (e as Error).message });
         return;
@@ -2042,6 +2059,7 @@ export function createApp(opts?: {
         return;
       }
     }
+    if (!guestOf(res)) r = withRemembered(r);
     const block = blockGuardRules(r);
     const ev = block.length ? evaluateText(text, "query", block) : undefined;
     if (ev?.blocked) {
@@ -2176,27 +2194,26 @@ export function createApp(opts?: {
   });
 
   // ---------- review queue (unsure words -> labels -> fine-tuning rows) ----------
-  const needQueue = (res: Response) => {
-    if (reviewQueue) return reviewQueue;
-    res.status(404).json({ error: "The review queue is off. Set SWAPARANG_REVIEW_CAPTURE=1 to turn it on." });
-    return undefined;
+  /** An answer changed: written to disk now, not within a second, and used from the next message on */
+  const applyMemory = () => {
+    reviewQueue.flush();
+    applyRules(userRules);
   };
   app.get("/api/review", requireAdmin, (req, res) => {
-    if (!reviewQueue) return res.json({ enabled: false });
     const status = ["open", "judged", "labelled"].includes(String(req.query.status)) ? (String(req.query.status) as ReviewStatus) : undefined;
     res.json({
       enabled: true,
-      counts: reviewQueue.counts(),
+      capturing,
+      counts: { ...reviewQueue.counts(), remembered: reviewQueue.remembered().length },
       band: reviewQueue.band,
       ttlDays: reviewQueue.ttlMs / 86_400_000,
       judge: judgeConfig ? { model: judgeConfig.model, sees: judgeSeesClear(judgeConfig) ? "clear" : "masked" } : null,
-      items: reviewQueue.list({ status }).slice(0, 500).map((i) => ({ ...i, status: statusOf(i) }))
+      items: reviewQueue.list({ status }).filter((i) => req.query.status !== "remembered" || isRemembered(i)).slice(0, 500).map((i) => ({ ...i, status: statusOf(i), remembered: isRemembered(i), ...(i.source !== "ocr" ? { cannotRemember: cannotRemember(i.span) } : {}) }))
     });
   });
   // anyone signed in can report a word Swaparang missed or hid wrongly; only admins see the queue
   app.post("/api/review/report", (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     try {
       const item = q.report({ ...req.body, by: userOf(res)?.username });
       res.json({ ok: true, id: item.id });
@@ -2205,18 +2222,18 @@ export function createApp(opts?: {
     }
   });
   app.put("/api/review/:id/label", requireAdmin, (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     try {
-      res.json({ ok: true, item: q.setLabel(req.params.id, req.body ?? {}, `admin:${userOf(res)?.username ?? "admin"}`) });
+      const item = q.setLabel(req.params.id, req.body ?? {}, `admin:${userOf(res)?.username ?? "admin"}`);
+      applyMemory();
+      res.json({ ok: true, item, remembered: isRemembered(item) });
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
   // image lines: what the line really says
   app.put("/api/review/:id/fix", requireAdmin, (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     try {
       res.json({ ok: true, item: q.setFix(req.params.id, req.body?.text, `admin:${userOf(res)?.username ?? "admin"}`) });
     } catch (e) {
@@ -2224,23 +2241,24 @@ export function createApp(opts?: {
     }
   });
   app.delete("/api/review/:id/label", requireAdmin, (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     try {
-      res.json({ ok: true, item: q.clearLabel(req.params.id) });
+      const item = q.clearLabel(req.params.id);
+      applyMemory();
+      res.json({ ok: true, item });
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
   app.delete("/api/review/:id", requireAdmin, (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
-    res.json({ ok: q.remove(req.params.id) });
+    const q = reviewQueue;
+    const ok = q.remove(req.params.id);
+    applyMemory();
+    res.json({ ok });
   });
   // ask the judge model about open items (one by one; a few at a time from the page)
   app.post("/api/review/judge", requireAdmin, async (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     if (!judgeConfig) return res.status(400).json({ error: "No judge model. Set SWAPARANG_REVIEW_JUDGE_URL and SWAPARANG_REVIEW_JUDGE_MODEL." });
     const ids: string[] = (Array.isArray(req.body?.ids) ? req.body.ids.map(String) : q.list({ status: "open" }).map((i) => i.id)).filter((id: string) => q.get(id)?.source !== "ocr");
     const limit = Math.min(Math.max(Number(req.body?.limit) || 10, 1), 50);
@@ -2261,8 +2279,7 @@ export function createApp(opts?: {
   });
   // fine-tuning rows (stand-ins only), in the decision model's prompt layout; ?judged=0 = people's labels only
   app.get("/api/review/export.jsonl", requireAdmin, async (req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     const rows = await trainingRows(q.list(), { judged: req.query.judged !== "0" });
     res.setHeader("content-type", "application/x-ndjson; charset=utf-8");
     res.setHeader("content-disposition", `attachment; filename="swaparang-review-${new Date().toISOString().slice(0, 10)}.jsonl"`);
@@ -2271,8 +2288,7 @@ export function createApp(opts?: {
 
   // OCR fine-tuning rows: line image + true text. Real pixels and text: for the training machine only
   app.get("/api/review/export-ocr.jsonl", requireAdmin, (_req, res) => {
-    const q = needQueue(res);
-    if (!q) return;
+    const q = reviewQueue;
     const rows = ocrRows(q.list());
     res.setHeader("content-type", "application/x-ndjson; charset=utf-8");
     res.setHeader("content-disposition", `attachment; filename="swaparang-ocr-${new Date().toISOString().slice(0, 10)}.jsonl"`);
@@ -2320,6 +2336,9 @@ if (isDirectRun) {
   const server = app.listen(port, host, () => {
     console.log(`Swaparang Superharness listening on http://${host}:${port} (variants: /v1, /v2, /v3)`);
   });
+  // Longer than a proxy keeps an idle connection (Caddy: 2 minutes). At the default 5 seconds a busy moment could
+  // close one just as the next request came in on it, and that request was lost
+  server.keepAliveTimeout = 130_000;
   // Graceful stop (docker stop / restart): save usage counters, close MCP sessions, finish open requests
   let stopping = false;
   const shutdown = (signal: string) => {
