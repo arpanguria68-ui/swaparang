@@ -327,16 +327,22 @@ export function readText(file: Buffer): string {
   }
 }
 
+export interface IngestOptions {
+  /** leave out what the workbook hides: whoever attaches it may not know it is there */
+  visibleOnly?: boolean;
+}
+
 export async function ingestAnyInput(
   input: string | Buffer,
-  filename = "data.csv"
+  filename = "data.csv",
+  opts: IngestOptions = {}
 ): Promise<SheetTable[]> {
   const lower = filename.toLowerCase();
   // a workbook under another name ("report.csv") is still a workbook
   const zip = Buffer.isBuffer(input) && input.subarray(0, 4).equals(Buffer.from("PK\x03\x04"));
   if (lower.endsWith(".xlsx") || lower.endsWith(".xlsm") || (zip && !isWord(lower))) {
     const buf = Buffer.isBuffer(input) ? input : Buffer.from(input, "utf8");
-    return parseXlsxBuffer(buf);
+    return parseXlsxBuffer(buf, opts);
   }
 
   if (isWord(lower)) {
@@ -454,10 +460,10 @@ function sweepExcelTemp() {
   for (const name of fs.readdirSync(os.tmpdir())) if (name.startsWith(ours)) fs.rmSync(path.join(os.tmpdir(), name), { force: true });
 }
 
-export async function parseXlsxStreaming(buffer: Buffer): Promise<SheetTable[]> {
+export async function parseXlsxStreaming(buffer: Buffer, opts: IngestOptions = {}): Promise<SheetTable[]> {
   streaming++;
   try {
-    return await readXlsxStream(buffer);
+    return await readXlsxStream(buffer, opts);
   } finally {
     if (--streaming === 0) {
       setTimeout(() => {
@@ -475,7 +481,7 @@ export async function parseXlsxStreaming(buffer: Buffer): Promise<SheetTable[]> 
  * In a damaged workbook the zip reader fails while ExcelJS waits for the rest of a sheet, which never
  * comes: it would wait for ever. So the zip reader's own error ends the reading.
  */
-async function readXlsxStream(buffer: Buffer): Promise<SheetTable[]> {
+async function readXlsxStream(buffer: Buffer, opts: IngestOptions): Promise<SheetTable[]> {
   if (!buffer.length) throw new Error("The workbook is empty.");
   const input = Readable.from(buffer);
   const damaged = new Promise<never>((_, reject) => {
@@ -485,29 +491,86 @@ async function readXlsxStream(buffer: Buffer): Promise<SheetTable[]> {
       return pipe(zip, opts);
     }) as typeof input.pipe;
   });
-  return Promise.race([readSheets(input), damaged]);
+  return Promise.race([readSheets(input, opts), damaged]);
 }
 
-async function readSheets(input: Readable): Promise<SheetTable[]> {
+/** The rows and columns a sheet's XML says are hidden, noted as it streams by: ExcelJS's streaming reader drops that */
+async function* noteHiddenParts(xml: AsyncIterable<Buffer | string>, rows: Set<number>, cols: Set<number>): AsyncGenerator<Buffer | string> {
+  let rest = "";
+  for await (const chunk of xml) {
+    const text = rest + chunk.toString("latin1" as BufferEncoding);
+    for (const [tag, kind] of text.matchAll(/<(?:\w+:)?(row|col)(?=\s)[^<>]*\shidden\s*=\s*["'](?:1|true)["'][^<>]*>/g)) {
+      const n = (name: string) => Number(new RegExp(`\\s${name}\\s*=\\s*["'](\\d+)["']`).exec(tag)?.[1]);
+      if (kind === "row") rows.add(n("r"));
+      else for (let c = n("min"); c <= Math.min(n("max"), 16_384); c++) cols.add(c);
+    }
+    rest = text.slice(Math.max(text.lastIndexOf("<"), text.length - 2000)); // a tag cut in two by the chunks
+    yield chunk;
+  }
+}
+
+const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
+
+/** "2 hidden sheets, 1 hidden row" */
+function leftOut(sheets: number, rows: number, cols: number): string | undefined {
+  const count = (n: number, what: string) => (n ? `${n} hidden ${what}${n > 1 ? "s" : ""}` : "");
+  return [count(sheets, "sheet"), count(rows, "row"), count(cols, "column")].filter(Boolean).join(", ") || undefined;
+}
+
+/** Hidden sheets are told with the first one that is shown */
+function tellHiddenSheets(tables: SheetTable[], sheets: number): SheetTable[] {
+  if (sheets && tables.length) tables[0].left = [leftOut(sheets, 0, 0), tables[0].left].filter(Boolean).join(", ");
+  return tables;
+}
+
+async function readSheets(input: Readable, opts: IngestOptions): Promise<SheetTable[]> {
   const reader = new ExcelJS.stream.xlsx.WorkbookReader(input, {
     worksheets: "emit",
     sharedStrings: "cache",
     styles: "ignore",
     hyperlinks: "ignore"
   });
+  // ExcelJS knows a sheet's name and whether it is hidden only when the path to it is written as Excel does;
+  // other programs (openpyxl) write "/xl/worksheets/sheet1.xml"
+  const rels = reader as unknown as { _parseRels(entry: unknown): Promise<void>; workbookRels?: Array<{ Target: string }>; model?: { sheets?: Array<{ id: unknown }> } };
+  const parseRels = rels._parseRels.bind(reader);
+  rels._parseRels = async (entry) => {
+    await parseRels(entry);
+    for (const r of rels.workbookRels ?? []) r.Target = r.Target.replace(/^\/?xl\//, "");
+  };
   const tables: SheetTable[] = [];
+  let hiddenSheets = 0;
   for await (const ws of reader) {
+    const raw = ws as unknown as { id: unknown; state?: string; iterator: AsyncIterable<Buffer> };
+    // read before the list of sheets: nobody knows whether it is hidden. The other reader takes the whole file first
+    // (a sheet ExcelJS found in the list has the list's id, a number; else its file's number, as text)
+    if (opts.visibleOnly && !rels.model?.sheets?.some((s) => s.id === raw.id)) throw new Error("this sheet isn't in the list of sheets yet");
+    const skip = !!opts.visibleOnly && /^(?:very)?hidden$/i.test(raw.state ?? "");
+    const hiddenRows = new Set<number>();
+    const hiddenCols = new Set<number>();
+    if (opts.visibleOnly) raw.iterator = noteHiddenParts(raw.iterator, hiddenRows, hiddenCols) as AsyncIterable<Buffer>;
+    let leftRows = 0;
+    const leftCols = new Set<number>();
     const sheetName = (ws as unknown as { name?: string }).name || `Sheet${tables.length + 1}`;
     const rawRows: CellValue[][] = [];
     for await (const row of ws) {
       const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
-      rawRows.push(vals.map((v) => normalizeExcelCell(v as ExcelJS.CellValue)));
+      const cells = Array.from(vals, (v) => normalizeExcelCell(v as ExcelJS.CellValue));
+      if (hiddenRows.has(row.number)) {
+        if (cells.some(filled)) leftRows++;
+        continue;
+      }
+      if (hiddenCols.size) cells.forEach((v, c) => hiddenCols.has(c + 1) && filled(v) && leftCols.add(c));
+      rawRows.push(hiddenCols.size ? cells.filter((_, c) => !hiddenCols.has(c + 1)) : cells);
     }
-    if (rawRows.length > 0) {
-      tables.push(extractHeaderAndRows(sheetName, rawRows));
+    if (skip) {
+      if (rawRows.length || leftRows) hiddenSheets++;
+    } else if (rawRows.length > 0) {
+      const left = leftOut(0, leftRows, leftCols.size);
+      tables.push({ ...extractHeaderAndRows(sheetName, rawRows), ...(left ? { left } : {}) });
     }
   }
-  return tables;
+  return tellHiddenSheets(tables, hiddenSheets);
 }
 
 /** The file itself can't be opened. The message is for the person who sent it */
@@ -518,11 +581,11 @@ export class WorkbookError extends Error {
   }
 }
 
-export async function parseXlsxBuffer(buffer: Buffer): Promise<SheetTable[]> {
+export async function parseXlsxBuffer(buffer: Buffer, opts: IngestOptions = {}): Promise<SheetTable[]> {
   // Use streaming WorkbookReader for large Excel workbooks (> 4 MB) to keep memory low
   if (buffer.length > 4 * 1024 * 1024) {
     try {
-      const streamed = await parseXlsxStreaming(buffer);
+      const streamed = await parseXlsxStreaming(buffer, opts);
       if (streamed.length > 0) return streamed;
     } catch {
       // Fall back to standard workbook loader
@@ -540,8 +603,14 @@ export async function parseXlsxBuffer(buffer: Buffer): Promise<SheetTable[]> {
   });
   const tables: SheetTable[] = [];
 
+  let hiddenSheets = 0;
   for (const ws of wb.worksheets) {
     if (ws.rowCount === 0) continue;
+    if (opts.visibleOnly && ws.state !== "visible" && ws.state !== undefined) {
+      hiddenSheets++;
+      continue;
+    }
+    const hiddenRow = (r: number) => !!opts.visibleOnly && ws.getRow(r).hidden;
     const colCount = Math.max(ws.columnCount, ws.getRow(1).cellCount);
     if (colCount === 0) continue;
 
@@ -569,12 +638,16 @@ export async function parseXlsxBuffer(buffer: Buffer): Promise<SheetTable[]> {
     let headerRowIdx = 1;
     const scanLimit = Math.min(10, ws.rowCount);
     for (let r = 1; r <= scanLimit; r++) {
+      if (hiddenRow(r)) {
+        if (headerRowIdx === r) headerRowIdx++;
+        continue;
+      }
       const { count: nonEmpty, merged } = filledCells(r);
       if (nonEmpty >= 2) {
         headerRowIdx = r;
         // group labels merged over the real headers ("Customer" over First Name, Last Name): the next row names the columns
         const next = r + 1 <= ws.rowCount ? filledCells(r + 1) : undefined;
-        if (merged && next && next.texts && next.count > nonEmpty) headerRowIdx = r + 1;
+        if (merged && next && next.texts && next.count > nonEmpty && !hiddenRow(r + 1)) headerRowIdx = r + 1;
         break;
       }
       if (nonEmpty === 1 && r === 1) {
@@ -594,31 +667,44 @@ export async function parseXlsxBuffer(buffer: Buffer): Promise<SheetTable[]> {
       headers.push(count === 1 ? base : `${base}_${count}`);
     }
 
+    const hiddenCols = new Set<number>();
+    if (opts.visibleOnly) for (let c = 1; c <= headers.length; c++) if (ws.getColumn(c).hidden) hiddenCols.add(c);
+    const leftCols = new Set<number>([...hiddenCols].filter((c) => filled(normalizeExcelCell(headerRow.getCell(c).value))));
+    let leftRows = 0;
+    for (let r = 1; r < headerRowIdx; r++) if (hiddenRow(r) && filledCells(r).count) leftRows++;
     const rows: Row[] = [];
     for (let r = headerRowIdx + 1; r <= ws.rowCount; r++) {
       const excelRow = ws.getRow(r);
       const obj: Row = {};
       let hasData = false;
+      if (hiddenRow(r)) {
+        for (let c = 1; c <= headers.length && !hasData; c++) hasData = filled(normalizeExcelCell(excelRow.getCell(c).value));
+        if (hasData) leftRows++;
+        continue;
+      }
       for (let c = 1; c <= headers.length; c++) {
         const val = normalizeExcelCell(excelRow.getCell(c).value);
         if (val !== null && val !== undefined && String(val).trim() !== "") {
-          hasData = true;
+          if (hiddenCols.has(c)) leftCols.add(c);
+          else hasData = true;
         }
-        obj[headers[c - 1]] = val;
+        if (!hiddenCols.has(c)) obj[headers[c - 1]] = val;
       }
       if (hasData) rows.push(obj);
     }
 
-    tables.push(
-      normalizeTableCells({
+    const left = leftOut(0, leftRows, leftCols.size);
+    tables.push({
+      ...normalizeTableCells({
         sheetName: ws.name,
-        headers,
+        headers: headers.filter((_, i) => !hiddenCols.has(i + 1)),
         rows
-      })
-    );
+      }),
+      ...(left ? { left } : {})
+    });
   }
 
-  return tables;
+  return tellHiddenSheets(tables, hiddenSheets);
 }
 
 export async function writeXlsxBuffer(tables: SheetTable[], batchSize = 2000): Promise<Buffer> {

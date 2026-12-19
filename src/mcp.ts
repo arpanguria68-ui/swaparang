@@ -599,12 +599,9 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
   async function loadTable(args: Record<string, unknown>): Promise<{ name: string; tables: SheetTable[] }> {
     if (typeof args.path !== "string" || !args.path.trim()) throw new ToolError("path is required.");
     const real = resolveExisting(args.path);
-    const st = fs.statSync(real);
-    if (!st.isFile()) throw new ToolError("That path is not a file.");
-    if (st.size > MAX_FILE_BYTES) throw new ToolError(`File is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
     const name = path.basename(real);
     if (!TABLE_EXT.test(name)) throw new ToolError("Column rules apply to spreadsheets and data files (xlsx, csv, tsv, json, xml, sql).");
-    const tables = await ingestAnyInput(fs.readFileSync(real), name);
+    const tables = await ingestAnyInput(readOnce(real), name, { visibleOnly: true });
     const wanted = pickSheets(tables, typeof args.sheet === "string" ? realLabel(args.sheet) : args.sheet);
     if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     return { name, tables: wanted };
@@ -778,7 +775,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     }
     if (!TABLE_EXT.test(name)) throw new ToolError("Unsupported file type. Swaparang reads xlsx, xlsm, csv, tsv, json, jsonl, xml, sql, docx, txt and md.");
 
-    const tables = await ingestAnyInput(file, name);
+    const tables = await ingestAnyInput(file, name, { visibleOnly: true });
     const wanted = pickSheets(tables, typeof args.sheet === "string" ? realLabel(args.sheet) : args.sheet);
     if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     const limited = wanted.map((t) => ({ ...t, rows: t.rows.slice(0, maxRows) }));
@@ -802,6 +799,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
       const out = await withMaskedLabels(wanted[i].sheetName, await engine.cloakTable(t, { columnRules }), state);
       const csv = serializeToCsv(out.columns.map((c) => c.name), out.cloakedRows);
       parts.push(renderSheet(name, out.sheetName, csv, out.cloakedRows.length, wanted[i].rows.length));
+      if (wanted[i].left) parts.push(`[Left out because it is hidden in the workbook: ${wanted[i].left}]`);
       if (fromUser || fromModel) parts.push(`[Swaparang column rules: ${fromUser} set by the user, ${fromModel} from the local model]`);
       const open = unsure().filter((p) => !Object.hasOwn(columnRules, p.name));
       const scanned = await Promise.all(open.filter((p) => p.action === "ignore").map((p) => shownLabel(p.name)));
