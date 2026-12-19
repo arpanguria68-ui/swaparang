@@ -599,12 +599,9 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
   async function loadTable(args: Record<string, unknown>): Promise<{ name: string; tables: SheetTable[] }> {
     if (typeof args.path !== "string" || !args.path.trim()) throw new ToolError("path is required.");
     const real = resolveExisting(args.path);
-    const st = fs.statSync(real);
-    if (!st.isFile()) throw new ToolError("That path is not a file.");
-    if (st.size > MAX_FILE_BYTES) throw new ToolError(`File is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
     const name = path.basename(real);
     if (!TABLE_EXT.test(name)) throw new ToolError("Column rules apply to spreadsheets and data files (xlsx, csv, tsv, json, xml, sql).");
-    const tables = await ingestAnyInput(fs.readFileSync(real), name, { visibleOnly: true });
+    const tables = await ingestAnyInput(readOnce(real), name, { visibleOnly: true });
     const wanted = pickSheets(tables, typeof args.sheet === "string" ? realLabel(args.sheet) : args.sheet);
     if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     return { name, tables: wanted };
