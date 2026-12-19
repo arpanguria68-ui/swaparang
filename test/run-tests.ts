@@ -9271,8 +9271,9 @@ test("183. Excel-style requests on services other than Claude's: each one's own 
     // an open model with a small window (vLLM, NVIDIA, Hugging Face)
     small: (b) => (b.max_tokens > 4000 ? "This model's maximum context length is 8192 tokens. However, you requested 32000 tokens (completion)." : undefined)
   };
-  const asked: Record<string, Body[]> = {};
-  const taken: Record<string, Body[]> = {};
+  const kinds = [...Object.keys(rules), "breaks"];
+  const asked = new Map<string, Body[]>(kinds.map((k) => [k, []]));
+  const taken = new Map<string, Body[]>(kinds.map((k) => [k, []]));
   const up = http.createServer((q, r) => {
     let d = "";
     q.on("data", (c) => (d += c));
@@ -9280,14 +9281,14 @@ test("183. Excel-style requests on services other than Claude's: each one's own 
       if (q.method === "GET") return void r.end(JSON.stringify({ data: [] }));
       const b = JSON.parse(d);
       const kind = b.model as string;
-      (asked[kind] ??= []).push(b);
-      const no = rules[kind]?.(b);
+      asked.get(kind)!.push(b);
+      const no = Object.entries(rules).find(([k]) => k === kind)?.[1](b);
       r.setHeader("content-type", "application/json");
       if (no) {
         r.statusCode = kind === "strict" ? 422 : 400;
         return void r.end(no.startsWith("{") ? no : JSON.stringify({ error: { message: no } }));
       }
-      (taken[kind] ??= []).push(b);
+      taken.get(kind)!.push(b);
       const mail = JSON.stringify(b.messages).match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "";
       const first = !b.messages.some((m: Body) => m.role === "tool");
       const call = { id: "callabc12", type: "function", function: { name: "set_cells", arguments: JSON.stringify({ cells: { H2: mail } }) } };
@@ -9316,7 +9317,7 @@ test("183. Excel-style requests on services other than Claude's: each one's own 
   const { toChatCompletions } = await import("../src/anthropic.js");
   assert.ok(JSON.stringify(toChatCompletions({ messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "image" }] }] }] }, "m")).includes("picture came"), "a picture left out is said so");
   try {
-    for (const kind of [...Object.keys(rules), "breaks"]) {
+    for (const kind of kinds) {
       const c = (await (await send("/api/gateway/connections", { kind: "custom", name: kind, apiKey: "test-only", baseUrl: `http://127.0.0.1:${(up.address() as any).port}/v1`, defaultModel: kind })).json()) as any;
       const key = ((await (await send("/api/gateway/keys", { name: kind, connectionId: c.connection.id })).json()) as any).secret;
       const H = { origin: "https://pivot.claude.ai", "x-api-key": key };
@@ -9341,22 +9342,22 @@ test("183. Excel-style requests on services other than Claude's: each one's own 
         const t2 = await r2.text();
         assert.equal(r2.status, 200, `${kind}: ${t2}`);
         assert.ok(t2.includes("Writ") && t2.includes("ingrid@fjord.example"), `${kind}: ${t2}`);
-        const tool = taken[kind].at(-1).messages.find((m: Body) => m.role === "tool");
+        const tool = taken.get(kind)!.at(-1).messages.find((m: Body) => m.role === "tool");
         assert.ok(tool.content.includes("Sheet1"), "nothing a tool gave back goes missing");
       }
       // what was learned is kept: the last request was right the first time
-      assert.equal(asked[kind].at(-2), kind === "small" ? asked[kind].at(-2) : taken[kind].at(-2), kind);
-      assert.ok(!/ingrid|thorsen|fjord/i.test(JSON.stringify(asked[kind])), `${kind}: no request, refused ones too, held the person`);
-      assert.ok(!JSON.stringify(asked[kind]).includes("web_search"), "Claude's own server tools aren't offered to others");
+      assert.equal(asked.get(kind)!.at(-2), kind === "small" ? asked.get(kind)!.at(-2) : taken.get(kind)!.at(-2), kind);
+      assert.ok(!/ingrid|thorsen|fjord/i.test(JSON.stringify(asked.get(kind)!)), `${kind}: no request, refused ones too, held the person`);
+      assert.ok(!JSON.stringify(asked.get(kind)!).includes("web_search"), "Claude's own server tools aren't offered to others");
       if (kind === "thinker") {
-        assert.ok(taken[kind].at(-1).messages.some((m: Body) => /^about /.test(m.reasoning_content ?? "")), "its thoughts go back to it");
-        assert.equal(taken[kind].at(-1).max_tokens, 8192);
+        assert.ok(taken.get(kind)!.at(-1).messages.some((m: Body) => /^about /.test(m.reasoning_content ?? "")), "its thoughts go back to it");
+        assert.equal(taken.get(kind)!.at(-1).max_tokens, 8192);
         // thoughts lost (a restart): it answers without thinking
         const r3 = await ask([user, { role: "assistant", content: "Something it never said" }, { role: "user", content: "Go on" }], false);
         assert.equal(r3.status, 200, await r3.text());
-        assert.equal(taken[kind].at(-1).thinking?.type, "disabled");
+        assert.equal(taken.get(kind)!.at(-1).thinking?.type, "disabled");
       }
-      if (kind === "renamed") assert.equal(taken[kind].at(-1).max_completion_tokens, 32000);
+      if (kind === "renamed") assert.equal(taken.get(kind)!.at(-1).max_completion_tokens, 32000);
     }
   } finally {
     sv.close();

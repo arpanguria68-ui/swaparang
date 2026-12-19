@@ -674,7 +674,7 @@ function closeOf(text: string, at: number): number {
 }
 
 /** A cell as it is, or the value of {"value": "Asha", "note": "…"}; what else it says goes to `beside` */
-function gridCell(holder: Record<string | number, unknown>, key: string | number, r: number, c: number, beside: string[]): GridCell | null {
+function gridCell(holder: unknown[], key: number, r: number, c: number, beside: string[]): GridCell | null {
   const v = holder[key];
   if (isScalar(v)) return { r, c, v, put: (x) => void (holder[key] = x) };
   if (Array.isArray(v) || !v) return null;
@@ -685,7 +685,7 @@ function gridCell(holder: Record<string | number, unknown>, key: string | number
 }
 
 /** Cells by place, as a table: the first row that names the columns does, as in a printed sheet */
-function gridTable(cells: GridCell[], beside: string[], whole: unknown, text: string, start: number, end: number): FoundTable | null {
+function gridTable(cells: GridCell[], beside: string[], whole: () => unknown, text: string, start: number, end: number): FoundTable | null {
   const place = (f: (c: GridCell) => number) => new Map([...new Set(cells.map(f))].sort((a, b) => a - b).map((n, i) => [n, i]));
   const at = [place((c) => c.r), place((c) => c.c)];
   if (cells.length < 2 || at[0].size * at[1].size > MAX_TEXT) return null;
@@ -694,7 +694,7 @@ function gridTable(cells: GridCell[], beside: string[], whole: unknown, text: st
   const pretty = text.slice(start, end).includes("\n");
   const t = finish("json", start, end, rows[0].map((_, i) => String(i)), rows, (r) => {
     for (const c of cells) c.put(jsonCell(r[at[0].get(c.r)!][at[1].get(c.c)!], typeof c.v, c.v) as Scalar);
-    return JSON.stringify(whole, null, pretty ? 2 : undefined);
+    return JSON.stringify(whole(), null, pretty ? 2 : undefined);
   });
   return t && { ...t, grid: true, beside: [...beside, ...(t.beside ?? [])] };
 }
@@ -717,13 +717,14 @@ function jsonGridsIn(text: string): FoundTable[] {
     }
     const beside: string[] = [];
     const cells: Array<GridCell | null> = [];
-    if (Array.isArray(v)) v.forEach((row, r) => (Array.isArray(row) ? row.forEach((_, c) => cells.push(gridCell(row as unknown as Record<number, unknown>, c, r, c, beside))) : cells.push(null)));
+    const entries = Array.isArray(v) ? [] : Object.entries(v as object);
+    if (Array.isArray(v)) v.forEach((row, r) => (Array.isArray(row) ? row.forEach((_, c) => cells.push(gridCell(row, c, r, c, beside))) : cells.push(null)));
     else
-      for (const k of Object.keys(v as object)) {
-        const ref = CELL_REF.exec(k);
-        cells.push(ref && gridCell(v as Record<string, unknown>, k, Number(ref[2]), columnNumber(ref[1]), beside));
+      for (const e of entries) {
+        const ref = CELL_REF.exec(e[0]);
+        cells.push(ref && gridCell(e, 1, Number(ref[2]), columnNumber(ref[1]), beside));
       }
-    const t = cells.every((c) => c !== null) ? gridTable(cells as GridCell[], beside, v, text, m.index, end) : null;
+    const t = cells.every((c) => c !== null) ? gridTable(cells as GridCell[], beside, () => (entries.length ? Object.fromEntries(entries) : v), text, m.index, end) : null;
     if (t) out.push(t);
     GRID_OPENER.lastIndex = t ? end : m.index + 1;
   }
@@ -740,11 +741,11 @@ function cellList(recs: Record<string, unknown>[], text: string, start: number, 
   const cells = recs.map((rec) => {
     const p = ref ? CELL_REF.exec(rec[ref] as string)! : null;
     const held = Object.fromEntries(Object.entries(rec).filter(([k]) => k !== ref));
-    const cell = gridCell({ held }, "held", p ? Number(p[2]) : (rec.row as number), p ? columnNumber(p[1]) : (rec[col!] as number), beside)!;
+    const cell = gridCell([held], 0, p ? Number(p[2]) : (rec.row as number), p ? columnNumber(p[1]) : (rec[col!] as number), beside)!;
     const f = ["value", "v", "text"].find((k) => k in rec);
     return { ...cell, put: (x: Scalar) => void (f && (rec[f] = x)) };
   });
-  return gridTable(cells, beside, recs, text, start, end);
+  return gridTable(cells, beside, () => recs, text, start, end);
 }
 
 function jsonArraysIn(text: string): FoundTable[] {
