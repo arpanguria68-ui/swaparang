@@ -243,6 +243,16 @@ export function looksCatastrophic(pattern: string): boolean {
   return /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]/.test(pattern) || /(\.\*){2,}/.test(pattern);
 }
 
+/**
+ * A word or phrase as a pattern: "board only" is also "board  only", "Board-only", "board_only" and a line
+ * break between the two. Run together ("BoardOnly") only for longer words, so "in form" isn't "inform".
+ */
+export function phrasePattern(phrase: string): string {
+  const words = phrase.trim().split(/[\s_-]+/).filter(Boolean);
+  if (words.length < 2) return escapeRegExp(phrase.trim());
+  return words.map(escapeRegExp).join(words.every((w) => w.length >= 4) ? "[\\s_\\-\u2010-\u2015]*" : "[\\s_\\-\u2010-\u2015]+");
+}
+
 export function compileCustomRule(rule: GuardRule): RegExp {
   const key = JSON.stringify([rule.kind, rule.keywords, rule.pattern, rule.caseSensitive, rule.wholeWord]);
   const hit = compiled.get(key);
@@ -251,7 +261,7 @@ export function compileCustomRule(rule: GuardRule): RegExp {
   if (rule.kind === "keyword") {
     const words = (rule.keywords ?? []).map((k) => k.trim()).filter(Boolean);
     if (words.length === 0) throw new Error("keyword rule needs at least one keyword");
-    source = `(?:${words.sort((a, b) => b.length - a.length).map(escapeRegExp).join("|")})`;
+    source = `(?:${words.sort((a, b) => b.length - a.length).map(phrasePattern).join("|")})`;
   } else {
     source = rule.pattern ?? "";
     if (!source) throw new Error("regex rule needs a pattern");

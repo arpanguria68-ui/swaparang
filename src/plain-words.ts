@@ -79,6 +79,8 @@ const ALSO_WORDS = words(
     "holly robin dean earl duke king major young long gold cliff dale glen jean josh max norm rich rusty sky star storm stone wade ward reed page taylor carter hunter mason cook baker baby honey angel " +
     "noble earnest christian melody harmony charity patience prudence destiny trinity crystal jade opal ginger basil clay colt dash flint forest river rain archer bishop chance chip gay peg tab tad"
 );
+/** A first name that is also an everyday word ("Rose", "Mark") */
+export const isAlsoWord = (w: string): boolean => ALSO_WORDS.has(w.toLowerCase());
 export const isPlainWordUse = (real: string, written: string): boolean => /^\p{Ll}/u.test(written) && /^\p{Lu}/u.test(real) && ALSO_WORDS.has(real.toLowerCase());
 
 /** Endings of things and doings, not of first names: "Testing", "Migration", "Payment" */

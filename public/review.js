@@ -56,10 +56,16 @@
     return `${answer(i.judge)}<div class="cell-sub">${escapeHtml(i.judge.reason || "")}${i.judge.saw === "masked" ? " (saw shape only)" : ""}</div>`;
   }
 
+  // a word answered "personal" is hidden in every message from then on, unless it is too ordinary for that
+  function memoryNote(i) {
+    if (i.remembered) return `<div class="cell-sub">Remembered: hidden everywhere</div>`;
+    return i.label?.personal && i.cannotRemember ? `<div class="cell-sub">Not remembered. ${escapeHtml(i.cannotRemember)}</div>` : "";
+  }
+
   function labelCell(i) {
     const cur = i.label;
     const kindOpts = KINDS.map(([k, t]) => `<option value="${k}"${cur?.kind === k || (!cur && (i.judge?.kind || i.expected?.kind || i.modelLabel) === k) ? " selected" : ""}>${t}</option>`).join("");
-    return `<div class="review-label">${cur ? `${answer(cur)} <button class="btn small" data-clear="${i.id}">Undo</button>` : ""}
+    return `<div class="review-label">${cur ? `${answer(cur)} <button class="btn small" data-clear="${i.id}">Undo</button>${memoryNote(i)}` : ""}
       <div class="review-actions"${cur ? " hidden" : ""}>
         <select data-kind="${i.id}" aria-label="Kind">${kindOpts}</select>
         <button class="btn small danger" data-personal="${i.id}">Personal</button>
@@ -72,17 +78,13 @@
     const sub = $("reviewSubtitle");
     const kpis = $("reviewKpis");
     const host = $("reviewItems");
-    if (!data.enabled) {
-      sub.textContent = "Off. Set SWAPARANG_REVIEW_CAPTURE=1 on the server to collect unsure words.";
-      kpis.innerHTML = "";
-      host.innerHTML = "";
-      $("reviewJudgeBtn").disabled = true;
-      return;
-    }
     const c = data.counts;
-    sub.textContent = `Words the decision model scored between ${data.band[0]} and ${data.band[1]}, or could not answer. Kept ${data.ttlDays} days.`;
+    sub.textContent = !data.capturing
+      ? `Misses people reported. Kept ${data.ttlDays} days; remembered words stay until you undo them. To collect unsure words from traffic too, set SWAPARANG_REVIEW_CAPTURE=1 on the server.`
+      : `Words the decision model scored between ${data.band[0]} and ${data.band[1]}, or could not answer. Kept ${data.ttlDays} days; remembered words stay until you undo them.`;
     const tiles = [
       ["Open", c.open, "Waiting for an answer"],
+      ["Remembered", c.remembered, "Hidden in every message and file"],
       ["Judged by model", c.judged, data.judge ? `${data.judge.model}${data.judge.sees === "masked" ? ", sees word shapes only" : ""}` : "No judge model set up"],
       ["Labelled", c.labelled, "A person's answer: used first"],
       ["Training rows ready", c.judged + c.labelled - (c.imagesFixed || 0), "Words with an answer"],
@@ -147,7 +149,7 @@
         if (row) await send("PUT", `/api/review/${d.right}/fix`, { text: row.span });
       } else if (d.clear) await send("DELETE", `/api/review/${d.clear}/label`);
       else if (d.del) {
-        if (!window.confirm("Remove this word from the queue?")) return;
+        if (!window.confirm("Remove this word from the queue? If it is remembered, Swaparang forgets it.")) return;
         await send("DELETE", `/api/review/${d.del}`);
       } else return;
       loadReview();
@@ -185,7 +187,7 @@
         personal: kind !== "NONE",
         ...(kind !== "NONE" ? { kind } : {})
       });
-      msg.textContent = "Added to the queue.";
+      msg.textContent = kind === "NONE" ? "Added to the queue." : "Added to the queue. Press Personal next to it and Swaparang will hide it from now on.";
       $("reviewReportSpan").value = "";
       loadReview();
     } catch (err) {

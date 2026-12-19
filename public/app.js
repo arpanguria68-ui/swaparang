@@ -2350,8 +2350,10 @@ function gwSyncKindFields() {
   const keyLabel = document.getElementById("gwConnKeyLabel");
   const placeholders = { lmstudio: "http://localhost:1234/v1", openai: "https://api.openai.com/v1", anthropic: "https://api.anthropic.com/v1", custom: "https://openrouter.ai/api/v1" };
   base.placeholder = placeholders[kind];
+  if (kind === "custom") base.setAttribute("list", "gwServices");
+  else base.removeAttribute("list");
   baseLabel.textContent =
-    kind === "custom" ? "Base URL (required)" : kind === "lmstudio" ? "Base URL (optional: blank uses the server's LM Studio)" : "Base URL (optional: blank uses the official one)";
+    kind === "custom" ? "Service address (required): choose one or type your own" : kind === "lmstudio" ? "Base URL (optional: blank uses the server's LM Studio)" : "Base URL (optional: blank uses the official one)";
   keyLabel.textContent = kind === "openai" || kind === "anthropic" ? "API key (required)" : "API key (optional)";
   document.getElementById("gwConnModel").placeholder =
     { lmstudio: "e.g. qwen2.5-7b-instruct", openai: "e.g. gpt-4o-mini", anthropic: "e.g. claude-sonnet-5-5", custom: "e.g. openai/gpt-4o-mini" }[kind];

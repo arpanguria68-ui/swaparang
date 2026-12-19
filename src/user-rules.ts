@@ -23,7 +23,7 @@
 import { noteHidden } from "./header-words.js";
 import fs from "node:fs";
 import path from "node:path";
-import { looksCatastrophic, type GuardRule } from "./guardrails.js";
+import { looksCatastrophic, phrasePattern, type GuardRule } from "./guardrails.js";
 import { textModelSeeder, type TextDetector, type TextModelSeeder, type TextSpan } from "./text-model.js";
 import type { SheetTable } from "./types.js";
 
@@ -109,6 +109,19 @@ function healthChoice(raw: string, where: string): "hide" | "keep" {
   const v = raw.trim().toLowerCase();
   if (v !== "hide" && v !== "keep") throw new Error(`${where}: use "hide" or "keep"`);
   return v;
+}
+
+/**
+ * Refuses a pattern that fits any text ("." repeated, every letter): it would hide or stop every message. Asked when an
+ * admin saves, not when the server reads its saved file, which must not keep it from starting.
+ */
+export function refuseCatchAll(r: UserRules): UserRules {
+  const all = [...r.hide.flatMap((h) => (h.pattern ? [`/${h.pattern.source}/`] : [])), ...r.block.flatMap((b) => (b.pattern ? [b.pattern] : []))];
+  for (const p of all) {
+    const whole = new RegExp(`^(?:${/^\/(.+)\//.exec(p)![1]})$`, "i");
+    if (["", "please compare these rates", "What is due in 12 months?"].some((t) => whole.test(t))) throw new Error(`The pattern ${p.slice(0, 60)} fits any text, so it would apply to every message. Make it more exact, like /LOAN-\\d{5}/.`);
+  }
+  return r;
 }
 
 /** Reads rules from markdown or JSON text */
@@ -215,12 +228,10 @@ export function describeUserRules(r: UserRules): string {
   return `Rules from ${r.source}: ${r.hide.length} to hide, ${r.keep.length} to keep, ${r.block.length} to block${lines ? `, guidance (${lines} line${lines === 1 ? "" : "s"})` : ""}`;
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /** Finds the Hide terms and patterns in a text (no model involved, never fails) */
 export function hideDetector(rules: UserRules): TextDetector {
   const compiled = rules.hide.map((h) => ({
-    rx: h.pattern ? new RegExp(h.pattern.source, h.pattern.flags.includes("g") ? h.pattern.flags : h.pattern.flags + "g") : new RegExp(`(?<![\\p{L}\\p{N}_])${escape(h.term!)}(?![\\p{L}\\p{N}_])`, "giu"),
+    rx: h.pattern ? new RegExp(h.pattern.source, h.pattern.flags.includes("g") ? h.pattern.flags : h.pattern.flags + "g") : new RegExp(`(?<![\\p{L}\\p{N}_])${phrasePattern(h.term!)}(?![\\p{L}\\p{N}_])`, "giu"),
     label: h.label
   }));
   return async (text) => {
@@ -230,7 +241,7 @@ export function hideDetector(rules: UserRules): TextDetector {
       for (const m of text.matchAll(rx)) {
         if (!m[0].trim()) continue;
         noteHidden(m[0]);
-        out.push({ text: m[0], label });
+        out.push({ text: m[0], label, phrase: true });
       }
     }
     return out;
@@ -261,7 +272,7 @@ export function hiddenWordsTableSeeder(getRules: () => UserRules | undefined): (
   return async (tables, state) => {
     const r = getRules();
     if (!r?.hide.length) return 0;
-    const cells = tableCellTexts(tables);
+    const cells = [...tableCellTexts(tables), ...tables.flatMap((t) => [t.sheetName, ...t.headers])];
     if (cells.length === 0) return 0;
     return (await textModelSeeder(hideDetector(r), { cacheSize: 0 })(cells, state)).added;
   };

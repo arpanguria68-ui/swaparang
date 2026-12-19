@@ -7,8 +7,10 @@
     ["chatgpt", "ChatGPT (connector)"],
     ["claude-code-mcp", "Claude Code: Swaparang tools (MCP)"],
     ["claude-code-gateway", "Claude Code: route all model traffic through Swaparang"],
+    ["claude-office", "Claude in Excel, Word and PowerPoint (add-in)"],
     ["cursor", "Cursor"],
-    ["vscode", "VS Code (Copilot agent mode)"],
+    ["vscode-model", "VS Code (Copilot chat): route chat through Swaparang"],
+    ["vscode", "VS Code (Copilot agent mode): Swaparang tools (MCP)"],
     ["windsurf", "Windsurf"],
     ["stdio", "Any stdio-only MCP client (Claude Desktop config, Zed, ...)"],
     ["codex", "Codex CLI"],
@@ -42,6 +44,12 @@
       case "claude-code-gateway":
         return ["Every prompt, file and tool result Claude Code sends is cloaked; replies and tool inputs come back decoded. Create the key on an Anthropic connection to keep using Claude models (other connections are translated).",
           `# bash / zsh\nexport ANTHROPIC_BASE_URL="${O}"\nexport ANTHROPIC_AUTH_TOKEN="${K}"\nclaude\n\n# PowerShell\n$env:ANTHROPIC_BASE_URL = "${O}"\n$env:ANTHROPIC_AUTH_TOKEN = "${K}"\nclaude`];
+      case "claude-office":
+        return ["On the add-in's sign-in screen choose \"Cloud provider or gateway\", then Gateway, and enter these two. Sheets, documents and questions are cloaked on the way out; replies and what Claude writes into the file come back decoded. Claude models need a key on an Anthropic connection. With NVIDIA, Hugging Face, DeepSeek, Mistral or another service, type that service's model name when the add-in asks for a model ID, or \"default\" for the connection's own; pick a model that can use tools, as reading and writing cells depends on it. Anthropic makes the add-in for Claude, so other models may do less well. Web searches Claude makes use the stand-ins, so they won't find real people or firms.",
+          `Gateway URL:  ${O}\nAPI token:    ${K}`];
+      case "vscode-model":
+        return ["Run \"Chat: Manage Language Models\", choose Add Models > Custom Endpoint, give it the key, then fill in the file VS Code opens like this, with a model name your connection offers. Covers chat and agents; suggestions as you type still go to GitHub.",
+          JSON.stringify([{ name: "Swaparang", vendor: "customendpoint", apiKey: "${input:swaparangKey}", apiType: "chat-completions", models: [{ id: "default", name: "Swaparang", url: `${O}/v1/chat/completions`, toolCalling: true, vision: false, maxInputTokens: 128000, maxOutputTokens: 16000 }] }], null, 2)];
       case "cursor":
         return ["Save as ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (one project).",
           JSON.stringify({ mcpServers: { swaparang: { url: mcp, headers: { Authorization: `Bearer ${K}` } } } }, null, 2)];

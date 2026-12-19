@@ -4,8 +4,14 @@
  * report, kept so they can be judged (by an admin, or by a stronger model) and turned into new
  * fine-tuning rows for the decision model.
  *
+ * It is also the memory for slip-outs: a word an admin answers "personal" is hidden in everybody's messages and
+ * files from then on (remembered()), until the admin undoes it. Kept here and not on the Hidden words page,
+ * which everyone signed in can read: these are often customers' names.
+ *
  * Privacy:
- *  - off unless SWAPARANG_REVIEW_CAPTURE=1
+ *  - nothing is taken from traffic unless SWAPARANG_REVIEW_CAPTURE=1; without it the queue holds only
+ *    what people report themselves
+ *  - a remembered word outlives the limit below, but the text around it is dropped then
  *  - the file is encrypted (AES-256-GCM, key SWAPARANG_REVIEW_SECRET or a key file next to it); items
  *    older than SWAPARANG_REVIEW_TTL_DAYS (default 30) are dropped; at most SWAPARANG_REVIEW_MAX items
  *  - only admins read the queue (it holds the real text around each word)
@@ -33,6 +39,8 @@ import {
   type DecisionTrace
 } from "./decision.js";
 import { encodeText, encodeValue } from "./encoder.js";
+import { isNameStopword } from "./names.js";
+import { isAlsoWord, namesNobody } from "./plain-words.js";
 import { conceptForLabel, isPrivateEndpoint } from "./text-model.js";
 
 export type ReviewKind = "PERSON" | "ADDRESS" | "ORG" | "ID" | "CONTACT";
@@ -87,6 +95,25 @@ export type ReviewStatus = "open" | "judged" | "labelled";
 export const statusOf = (i: ReviewItem): ReviewStatus => (i.source === "ocr" ? (i.fix ? "labelled" : "open") : i.label ? "labelled" : i.judge ? "judged" : "open");
 /** the answer used for training: a person's, else the judge's */
 export const answerOf = (i: ReviewItem): ReviewLabel | undefined => (i.source === "ocr" ? undefined : i.label ?? i.judge);
+
+/** Words remembered at most: each is looked for in every message */
+export const MAX_REMEMBERED = 1000;
+
+/**
+ * Why a word can't be hidden everywhere, or undefined when it can. An everyday word or a short number may well be
+ * personal in one sentence ("May called"), but hidden in every message it would spoil ordinary text.
+ */
+export function cannotRemember(span: string): string | undefined {
+  const s = span.trim();
+  if (s.length < 3) return "Too short to hide everywhere.";
+  if (s.length > 200) return "Too long to hide everywhere: report only the name or number.";
+  if (!/\p{L}/u.test(s) && s.replace(/\D/g, "").length < 6) return "A number this short also turns up in ordinary text.";
+  if (namesNobody(s) || s.split(/\s+/).every((w) => isNameStopword(w) || isAlsoWord(w))) return "An everyday word: hidden everywhere it would spoil ordinary messages. Report it with the surname.";
+  return undefined;
+}
+
+/** A person's answer "personal" on a word that can be hidden everywhere */
+export const isRemembered = (i: ReviewItem): boolean => i.source !== "ocr" && i.label?.personal === true && !cannotRemember(i.span);
 
 export interface ReviewQueueOptions {
   filePath?: string;
@@ -176,11 +203,19 @@ export class ReviewQueue {
   /** drop expired items, then the oldest unanswered ones (answered ones last) past the cap */
   private prune() {
     const cutoff = Date.now() - this.ttlMs;
-    let kept = this.items.filter((i) => Date.parse(i.at) >= cutoff);
+    const live = (i: ReviewItem) => Date.parse(i.at) >= cutoff;
+    let kept = this.items.filter((i) => live(i) || isRemembered(i));
+    for (const i of kept) {
+      if (live(i) || !i.context) continue;
+      i.context = ""; // the word stays, the text it came from goes
+      delete i.judge;
+      this.keys = new Set(this.items.map(keyOf));
+      this.changed();
+    }
     if (kept.length > this.max) {
       const over = kept.length - this.max;
       const order = [...kept].sort((a, b) => Number(!!answerOf(a)) - Number(!!answerOf(b)) || a.at.localeCompare(b.at));
-      const drop = new Set(order.slice(0, over).map((i) => i.id));
+      const drop = new Set(order.filter((i) => !isRemembered(i)).slice(0, over).map((i) => i.id));
       kept = kept.filter((i) => !drop.has(i.id));
     }
     if (kept.length !== this.items.length) {
@@ -260,6 +295,20 @@ export class ReviewQueue {
     return this.add({ source: "report", span, context, expected, reportedBy: input.by })!;
   }
 
+  /** Words to hide everywhere: an admin said they are personal. Each once, with its kind */
+  remembered(): Array<{ term: string; label: string }> {
+    const out = new Map<string, { term: string; label: string }>();
+    for (const i of this.items) if (isRemembered(i)) out.set(i.span.trim().toLowerCase(), { term: i.span.trim(), label: i.label!.kind ?? "PERSON" });
+    return [...out.values()];
+  }
+
+  /** The same word may have been answered in other sentences too: forgotten means all of them */
+  private forget(span: string) {
+    const s = span.trim().toLowerCase();
+    for (const i of this.items) if (i.label?.personal && i.span.trim().toLowerCase() === s) delete i.label;
+    this.prune();
+  }
+
   list(filter?: { status?: ReviewStatus }): ReviewItem[] {
     this.prune();
     const all = [...this.items].reverse();
@@ -288,6 +337,7 @@ export class ReviewQueue {
     if (i.source === "ocr") throw new Error("Image lines take the corrected text, not a personal/not personal answer.");
     if (typeof input.personal !== "boolean") throw new Error("personal must be true or false.");
     if (input.personal && !isKind(input.kind)) throw new Error(`kind must be one of ${KINDS.join(", ")}.`);
+    if (input.personal && !isRemembered(i) && !cannotRemember(i.span) && this.remembered().length >= MAX_REMEMBERED) throw new Error(`Swaparang already remembers ${MAX_REMEMBERED} words. Undo some first.`);
     i.label = { personal: input.personal, ...(input.personal ? { kind: input.kind as ReviewKind } : {}), by, at: new Date().toISOString(), ...(input.note ? { note: String(input.note).slice(0, 500) } : {}) };
     this.changed();
     return i;
@@ -298,6 +348,7 @@ export class ReviewQueue {
     if (!i) throw new Error("No such item.");
     delete i.label;
     delete i.fix;
+    this.forget(i.span);
     this.changed();
     return i;
   }
@@ -311,6 +362,8 @@ export class ReviewQueue {
 
   remove(id: string): boolean {
     const before = this.items.length;
+    const gone = this.get(id);
+    if (gone && isRemembered(gone)) this.forget(gone.span);
     this.items = this.items.filter((i) => i.id !== id);
     this.keys = new Set(this.items.map(keyOf));
     if (this.items.length !== before) this.changed();
@@ -466,7 +519,7 @@ export async function trainingRows(items: ReviewItem[], opts?: { judged?: boolea
   const known = knownPersonal(items);
   for (const item of items) {
     const ans = item.label ?? (opts?.judged === false ? undefined : item.judge);
-    if (!ans) continue;
+    if (!ans || !item.context) continue; // a remembered word whose sentence has expired teaches nothing
     let shown = item.span;
     const state = await safeContext(item, (scratch) => {
       if (!ans.personal) return item.span;
@@ -524,9 +577,11 @@ export function likeOriginal(fake: string, original: string, kind?: string): str
   return out;
 }
 
-/** the queue from the environment, or undefined when capture is off */
-export function reviewQueueFromEnv(env = process.env, defaults?: { dir?: string }): ReviewQueue | undefined {
-  if (!/^(1|true|yes|on)$/i.test(env.SWAPARANG_REVIEW_CAPTURE ?? "")) return undefined;
+/** Whether unsure words are taken from traffic */
+export const capturesTraffic = (env = process.env): boolean => /^(1|true|yes|on)$/i.test(env.SWAPARANG_REVIEW_CAPTURE ?? "");
+
+/** the queue from the environment */
+export function reviewQueueFromEnv(env = process.env, defaults?: { dir?: string }): ReviewQueue {
   const band = (env.SWAPARANG_REVIEW_BAND ?? "").split(",").map(Number);
   return new ReviewQueue({
     filePath: env.SWAPARANG_REVIEW_PATH?.trim() || (defaults?.dir ? path.join(defaults.dir, "review-queue.enc") : undefined),

@@ -5,11 +5,11 @@ import { LoginThrottle } from "./auth.js";
 import { SwaparangState, hmacKey } from "./cache.js";
 import { columnTotals } from "./column-totals.js";
 import { noteOpenLabels } from "./open-labels.js";
-import { SwaparangEngine } from "./engine.js";
+import { SwaparangEngine, withMaskedLabels } from "./engine.js";
 import { decodeText } from "./decoder.js";
 import { visualsNotice, checkReply, checkSummary, holdsVisuals, inventedNote, knownValues, type ReplyCheck } from "./reply-check.js";
 import { encodeText } from "./encoder.js";
-import { ingestAnyInput, serializeToCsv, WorkbookError } from "./formats.js";
+import { readText, ingestAnyInput, serializeToCsv, WorkbookError } from "./formats.js";
 import { tooMuchText } from "./limits.js";
 import { GatewayStore, type Connection, type InternalKey } from "./gateway-store.js";
 import { callContext, finishCall, markFirstToken, startCall, type GatewayCall } from "./gateway-traffic.js";
@@ -66,6 +66,8 @@ export interface GatewayDeps {
   /** a person's monthly allowance across their keys: calls left (Infinity = no limit) and the limit */
   ownerAllowance?: (owner: string) => { left: number; limit: number };
   /** at most this many requests per person being checked at once; more wait (fair share of the models) */
+  /** puts the admin's hidden words found in attached sheets into the vault */
+  tableSeeder?: (tables: SheetTable[], state: SwaparangState) => Promise<unknown>;
   ownerGate?: OwnerGate;
   /** the gateway's system prompt for forwarded requests (system-note.ts); undefined = from
    *  SWAPARANG_SYSTEM_PROMPT (on by default), null = none */
@@ -206,7 +208,7 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
           if (i === lastUser && /\.xls[xm]$/i.test(filename) && holdsVisuals(buf)) visuals = true;
           const parts = m.content;
           if (TABLE_EXT.test(filename)) {
-            const tables = await ingestAnyInput(/\.xls[xm]$/i.test(filename) ? buf : buf.toString("utf8"), filename).catch((e) => {
+            const tables = await ingestAnyInput(buf, filename).catch((e) => {
               throw e instanceof WorkbookError ? new GatewayError(400, e.message, "invalid_request_error", "file_unreadable") : e;
             });
             // Every sheet becomes its own text part in place of the file part
@@ -215,7 +217,7 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
             p += holders.length - 1;
             tables.forEach((table, k) => files.push({ filename, table, set: (v) => (holders[k].text = v) }));
           } else if (TEXT_EXT.test(filename)) {
-            const holder: ContentPart = { type: "text", text: `[Attached file: ${filename}]\n${buf.toString("utf8")}` };
+            const holder: ContentPart = { type: "text", text: `[Attached file: ${filename}]\n${readText(buf)}` };
             parts[p] = holder;
             slots.push({ role, scope: "data", get: () => String(holder.text ?? ""), set: (v) => (holder.text = v) });
           } else {
@@ -370,12 +372,13 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
 
   const authenticate = (req: Request): { key: InternalKey; conn: Connection } => {
     const ip = req.ip ?? req.socket.remoteAddress ?? "?";
-    const wait = authThrottle.lockedFor(`gw:${ip}`);
-    if (wait > 0) throw new GatewayError(429, `Too many bad keys. Try again in ${wait} s.`, "rate_limit_error");
     const auth = String(req.headers.authorization ?? "");
     const presented = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : String(req.headers["x-api-key"] ?? "").trim();
     const key = presented ? store.verifyKey(presented) : undefined;
     if (!key || !deps.ownerExists(key.owner)) {
+      // only for bad keys: people in one office share an address, and one app with an old key must not stop the others
+      const wait = authThrottle.lockedFor(`gw:${ip}`);
+      if (wait > 0) throw new GatewayError(429, `Too many bad keys. Try again in ${wait} s.`, "rate_limit_error");
       authThrottle.fail(`gw:${ip}`);
       throw new GatewayError(401, `Invalid Swaparang gateway key. ${deps.keyHelp ?? "Create one on the Gateway card."}`, "authentication_error", "invalid_api_key");
     }
@@ -428,12 +431,12 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     try {
       // Same bad-key throttle as the metered endpoints (per real client IP)
       const ip = req.ip ?? req.socket.remoteAddress ?? "?";
-      const wait = authThrottle.lockedFor(`gw:${ip}`);
-      if (wait > 0) throw new GatewayError(429, `Too many bad keys. Try again in ${wait} s.`, "rate_limit_error");
       const auth = String(req.headers.authorization ?? "");
       const presented = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : String(req.headers["x-api-key"] ?? "").trim();
       const key = presented ? store.verifyKey(presented) : undefined;
       if (!key || !deps.ownerExists(key.owner)) {
+        const wait = authThrottle.lockedFor(`gw:${ip}`);
+        if (wait > 0) throw new GatewayError(429, `Too many bad keys. Try again in ${wait} s.`, "rate_limit_error");
         authThrottle.fail(`gw:${ip}`);
         throw new GatewayError(401, "Invalid Swaparang gateway key.", "authentication_error", "invalid_api_key");
       }
@@ -563,6 +566,8 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
           stages.modelsMs = Date.now() - t0;
         }
       }
+      // the admin's hidden words in attached sheets, before any of it is encoded
+      if (files.length) await deps.tableSeeder?.(files.map((f) => f.table), state);
       //    Twice: a value recognised only in a later message is then hidden in the earlier ones too. The
       //    second time does only the texts that such a value could be in.
       const seeded = replaced;
@@ -616,14 +621,14 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       noteOpenLabels(state.vault, files.map((_, i) => pre.tables[i + 1]));
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        const out = await engine.cloakTable(pre.tables[i + 1], { show: { rows: FILE_ROW_CAP, chars: FILE_CHAR_CAP } });
+        const out = await withMaskedLabels(f.table.sheetName, await engine.cloakTable(pre.tables[i + 1], { show: { rows: FILE_ROW_CAP, chars: FILE_CHAR_CAP } }), state);
         const name = (await encodeText(f.filename, state)).cloaked;
         const cloakedCols = out.columns.filter((c) => c.action !== "ignore" && c.handling !== "passthrough").length;
         replaced += cloakedCols * out.cloakedRows.length;
-        const totals = columnTotals(f.table.sheetName, out.columns, out.cloakedRows);
+        const totals = columnTotals(out.sheetName, out.columns, out.cloakedRows);
         // a sum is in no cell: without this the reply check could take a long one for a made-up phone number
         for (const m of totals.matchAll(/\b(?:sum|average) (-?[\d.]+)/g)) for (const v of knownValues(m[1])) known.add(v);
-        f.set(renderTable(name, f.table.sheetName, out.columns.map((c) => c.name), out.cloakedRows.slice(0, out.shownRows), f.table.rows.length) + totals);
+        f.set(renderTable(name, out.sheetName, out.columns.map((c) => c.name), out.cloakedRows.slice(0, out.shownRows), f.table.rows.length) + totals);
       }
 
       leave();

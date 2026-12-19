@@ -34,6 +34,10 @@ export interface FoundTable {
   headers: string[];
   rows: Cell[][];
   render: (rows: Cell[][]) => string;
+  /** text written back without being a cell of a row: the rows above the headings, a cell's note */
+  beside?: string[];
+  /** a sheet's cells as a spreadsheet tool sends them (jsonGridsIn) */
+  grid?: boolean;
 }
 
 const MAX_TEXT = 2_000_000;
@@ -85,11 +89,11 @@ function finish(format: FoundTable["format"], start: number, end: number, header
   // the frame was read without its real header row (pandas header=None, or a title above the table in
   // Excel: "Unnamed: 1", …): the first row that names the columns does, and it and the rows above stay as they are
   if (placeholderHeaders(headers) && rows.length >= 2) {
-    const h = rows.slice(0, 6).findIndex((r) => headerish(r.filter((c) => c.trim() && !EMPTY_CELL.test(c.trim()))) && r.filter((c) => c.trim()).length >= headers.length * 0.6);
+    const h = rows.slice(0, 6).findIndex((r) => !(format === "json" && r.some((c) => /@|\d{5}/.test(c))) && headerish(r.filter((c) => c.trim() && !EMPTY_CELL.test(c.trim()))) && r.filter((c) => c.trim()).length >= headers.length * 0.6);
     if (h >= 0 && h < rows.length - 1) {
       const top = rows.slice(0, h + 1);
       const names = rows[h].map((c, k) => (c.trim() && !EMPTY_CELL.test(c.trim()) ? c : headers[k]));
-      return { format, start, end, headers: names, rows: rows.slice(h + 1), render: (r) => render([...top, ...r]) };
+      return { format, start, end, headers: names, rows: rows.slice(h + 1), render: (r) => render([...top, ...r]), beside: top.slice(0, h).flat() };
     }
   }
   return { format, start, end, headers, rows, render };
@@ -642,6 +646,107 @@ function recordsTable(records: Record<string, unknown>[]): { headers: string[]; 
 
 const jsonCell = (v: string, type: string, orig: unknown) => (v === String(orig ?? "") ? orig : type === "number" && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
 
+// ---------------------------------------------------------------- a sheet's cells in JSON
+
+type Scalar = string | number | boolean | null;
+interface GridCell {
+  r: number;
+  c: number;
+  v: Scalar;
+  put: (v: Scalar) => void;
+}
+const isScalar = (v: unknown): v is Scalar => v === null || ["string", "number", "boolean"].includes(typeof v);
+const CELL_REF = /^(?:.{1,40}!)?\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/;
+const GRID_OPENER = /\[\s*\[|\{\s*"\$?[A-Z]{1,3}\$?[1-9]\d{0,6}"\s*:/g;
+const columnNumber = (letters: string) => [...letters].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0);
+
+/** Where the bracket at `at` closes, outside strings; -1 when it doesn't */
+function closeOf(text: string, at: number): number {
+  let depth = 0;
+  for (let i = at; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+    } else if (c === "[" || c === "{") depth++;
+    else if ((c === "]" || c === "}") && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** A cell as it is, or the value of {"value": "Asha", "note": "…"}; what else it says goes to `beside` */
+function gridCell(holder: Record<string | number, unknown>, key: string | number, r: number, c: number, beside: string[]): GridCell | null {
+  const v = holder[key];
+  if (isScalar(v)) return { r, c, v, put: (x) => void (holder[key] = x) };
+  if (Array.isArray(v) || !v) return null;
+  const o = v as Record<string, unknown>;
+  const f = ["value", "v", "text"].find((k) => k in o && isScalar(o[k]));
+  for (const k of Object.keys(o)) if (k !== f && o[k] !== null && typeof o[k] !== "number" && typeof o[k] !== "boolean") beside.push(typeof o[k] === "string" ? (o[k] as string) : JSON.stringify(o[k]));
+  return f ? { r, c, v: o[f] as Scalar, put: (x) => void (o[f] = x) } : { r, c, v: null, put: () => {} };
+}
+
+/** Cells by place, as a table: the first row that names the columns does, as in a printed sheet */
+function gridTable(cells: GridCell[], beside: string[], whole: unknown, text: string, start: number, end: number): FoundTable | null {
+  const place = (f: (c: GridCell) => number) => new Map([...new Set(cells.map(f))].sort((a, b) => a - b).map((n, i) => [n, i]));
+  const at = [place((c) => c.r), place((c) => c.c)];
+  if (cells.length < 2 || at[0].size * at[1].size > MAX_TEXT) return null;
+  const rows = Array.from({ length: at[0].size }, () => new Array<string>(at[1].size).fill(""));
+  for (const c of cells) rows[at[0].get(c.r)!][at[1].get(c.c)!] = c.v === null ? "" : String(c.v);
+  const pretty = text.slice(start, end).includes("\n");
+  const t = finish("json", start, end, rows[0].map((_, i) => String(i)), rows, (r) => {
+    for (const c of cells) c.put(jsonCell(r[at[0].get(c.r)!][at[1].get(c.c)!], typeof c.v, c.v) as Scalar);
+    return JSON.stringify(whole, null, pretty ? 2 : undefined);
+  });
+  return t && { ...t, grid: true, beside: [...beside, ...(t.beside ?? [])] };
+}
+
+/** Rows of cells ([["Name","City"],["Asha","Pune"]]) and cells by address ({"A1":"Name","A2":"Asha"}) */
+function jsonGridsIn(text: string): FoundTable[] {
+  const out: FoundTable[] = [];
+  let budget = text.length * 4; // brackets in brackets are read again for each opener
+  GRID_OPENER.lastIndex = 0;
+  for (let m; (m = GRID_OPENER.exec(text)) && budget > 0; ) {
+    const end = closeOf(text, m.index);
+    if (end < 0) break;
+    budget -= end - m.index;
+    let v: unknown;
+    try {
+      v = JSON.parse(text.slice(m.index, end));
+    } catch {
+      GRID_OPENER.lastIndex = m.index + 1;
+      continue;
+    }
+    const beside: string[] = [];
+    const cells: Array<GridCell | null> = [];
+    if (Array.isArray(v)) v.forEach((row, r) => (Array.isArray(row) ? row.forEach((_, c) => cells.push(gridCell(row as unknown as Record<number, unknown>, c, r, c, beside))) : cells.push(null)));
+    else
+      for (const k of Object.keys(v as object)) {
+        const ref = CELL_REF.exec(k);
+        cells.push(ref && gridCell(v as Record<string, unknown>, k, Number(ref[2]), columnNumber(ref[1]), beside));
+      }
+    const t = cells.every((c) => c !== null) ? gridTable(cells as GridCell[], beside, v, text, m.index, end) : null;
+    if (t) out.push(t);
+    GRID_OPENER.lastIndex = t ? end : m.index + 1;
+  }
+  return out;
+}
+
+/** [{"address":"B2","value":"Asha"}, {"row":2,"col":3,"value":"Pune"}]: a list of cells, not a table of records */
+function cellList(recs: Record<string, unknown>[], text: string, start: number, end: number): FoundTable | null {
+  const ref = Object.keys(recs[0]).find((k) => recs.every((r) => typeof r[k] === "string" && CELL_REF.test(r[k] as string)));
+  const col = ["col", "column"].find((k) => k in recs[0]);
+  if (!ref && !(col && recs.every((r) => Number.isInteger(r.row) && Number.isInteger(r[col])))) return null;
+  if (!recs.some((r) => ["value", "v", "text"].some((k) => k in r))) return null;
+  const beside: string[] = [];
+  const cells = recs.map((rec) => {
+    const p = ref ? CELL_REF.exec(rec[ref] as string)! : null;
+    const held = Object.fromEntries(Object.entries(rec).filter(([k]) => k !== ref));
+    const cell = gridCell({ held }, "held", p ? Number(p[2]) : (rec.row as number), p ? columnNumber(p[1]) : (rec[col!] as number), beside)!;
+    const f = ["value", "v", "text"].find((k) => k in rec);
+    return { ...cell, put: (x: Scalar) => void (f && (rec[f] = x)) };
+  });
+  return gridTable(cells, beside, recs, text, start, end);
+}
+
 function jsonArraysIn(text: string): FoundTable[] {
   const out: FoundTable[] = [];
   const opener = /\[\s*\{/g;
@@ -673,6 +778,12 @@ function jsonArraysIn(text: string): FoundTable[] {
       continue;
     }
     if (!Array.isArray(arr) || !arr.length || !arr.every(isRecord)) continue;
+    const sheet = cellList(arr, text, m.index, end);
+    if (sheet) {
+      out.push(sheet);
+      opener.lastIndex = end;
+      continue;
+    }
     const t = recordsTable(arr);
     if (!t) continue;
     const pretty = text.slice(m.index, end).includes("\n");
@@ -714,7 +825,8 @@ function jsonLinesAt(lines: Line[], i: number): { found: FoundTable | null; next
 /** Every table in the text, in order, none overlapping */
 export function findTables(text: string): FoundTable[] {
   if (!text || text.length > MAX_TEXT) return [];
-  const found = jsonArraysIn(text);
+  const found = jsonGridsIn(text);
+  for (const t of jsonArraysIn(text)) if (!found.some((g) => t.start < g.end && g.start < t.end)) found.push(t);
   const inJson = (pos: number) => found.some((f) => pos >= f.start && pos < f.end);
   const lines = linesOf(text);
   for (let i = 0; i < lines.length; ) {
@@ -783,7 +895,15 @@ export function tableRowLimit(env: NodeJS.ProcessEnv = process.env): number | un
 /** One table, column by column; null when nothing in it changed and nothing was left out */
 async function cloakFound(found: FoundTable, state: SwaparangState, maxRows?: number): Promise<{ text: string; replaced: number } | null> {
   const total = found.rows.length;
-  const t = maxRows && total > maxRows ? { ...found, rows: found.rows.slice(0, maxRows) } : found;
+  // text beside the cells is written back as it is: what it names becomes known here, and the last pass replaces it
+  for (const b of found.beside ?? []) if (b.trim()) await encodeText(b, state);
+  if (found.grid)
+    found.headers.forEach((h, k) => {
+      const column = found.rows.map((r) => r[k]).filter((c) => c.trim());
+      // a range without its headings: the first row may have been taken for them
+      for (const list of [column, [h, ...column]]) for (const name of listedPeople(JSON.stringify(list))) if (!state.vault.isKnownReal(name) && !state.vault.hasFake(name)) encodeValue(name, "PersonName", state);
+    });
+  const t = maxRows && !found.grid && total > maxRows ? { ...found, rows: found.rows.slice(0, maxRows) } : found;
   const headers = uniqueHeaders(t.headers);
   const profiles = classifyColumns(headers, t.rows.slice(0, 60).map((r) => Object.fromEntries(headers.map((h, k) => [h, r[k]]))));
   // a column taken for names by its header alone ("Name", "ProcessName") must hold names: in a folder
@@ -862,7 +982,8 @@ async function cloakFound(found: FoundTable, state: SwaparangState, maxRows?: nu
     }
     next.push(row);
   }
-  if (t === found) return replaced ? { text: t.render(next), replaced } : null;
+  // a grid in which nothing changed is done too: read as loose text, an amount in it would pass for a PIN code
+  if (t === found) return replaced || t.grid ? { text: t.render(next), replaced } : null;
   const text = t.render(next);
   const nl = text.includes("\r\n") ? "\r\n" : "\n";
   return {
@@ -930,6 +1051,23 @@ export function replayKnownReals(text: string, state: SwaparangState): { text: s
   return { text: out + text.slice(at), replaced: hits.length };
 }
 
+/** Strings of a JSON text that hold a table of their own */
+function packedTexts(text: string): Array<{ start: number; end: number; inner: string }> {
+  if (!/^\s*[[{]/.test(text) || text.length > MAX_TEXT || !/\\[n"]/.test(text)) return [];
+  try {
+    JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const out: Array<{ start: number; end: number; inner: string }> = [];
+  for (const m of text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"/gs)) {
+    if (m[0].length < 12 || !/\\[n"]/.test(m[0])) continue;
+    const inner = JSON.parse(m[0]) as string;
+    if (findTables(inner).length) out.push({ start: m.index, end: m.index + m[0].length, inner });
+  }
+  return out;
+}
+
 /**
  * Cloak text that may hold printed tables: each table column by column in its own layout, the rest
  * as free text, then a last pass for any value already known to be real.
@@ -940,7 +1078,18 @@ export async function encodeWithTables(
   opts?: { identitySeed?: string; /** tool output: send at most this many rows of each table */ maxRows?: number }
 ): Promise<{ cloaked: string; matchCount: number }> {
   for (const name of [...labelledPeople(text), ...listedPeople(text)]) if (!state.vault.isKnownReal(name) && !state.vault.hasFake(name)) encodeValue(name, "PersonName", state);
-  const tables = findTables(text);
+  const tables: Array<{ start: number; end: number; cloak: () => Promise<{ text: string; replaced: number } | null> }> = findTables(text).map((t) => ({ start: t.start, end: t.end, cloak: () => cloakFound(t, state, opts?.maxRows) }));
+  // a table inside a string of a JSON reply ({"csv": "Name,City\nAsha,Pune"}): read without its escapes
+  for (const q of packedTexts(text))
+    if (!tables.some((t) => q.start < t.end && t.start < q.end))
+      tables.push({
+        ...q,
+        cloak: async () => {
+          const c = await encodeWithTables(q.inner, state, opts);
+          return { text: JSON.stringify(c.cloaked), replaced: c.matchCount };
+        }
+      });
+  tables.sort((a, b) => a.start - b.start);
   if (!tables.length) {
     const enc = await encodeText(text, state, opts);
     const last = replayKnownReals(enc.cloaked, state);
@@ -951,7 +1100,7 @@ export async function encodeWithTables(
   let shielded = "";
   let at = 0;
   for (const t of tables) {
-    const c = await cloakFound(t, state, opts?.maxRows);
+    const c = await t.cloak();
     if (!c) continue;
     matchCount += c.replaced;
     const mark = `${SHIELD_OPEN}${[...String(done.push(c.text) - 1)].map((d) => SHIELD_DIGITS[Number(d)]).join("")}${SHIELD_CLOSE}`;

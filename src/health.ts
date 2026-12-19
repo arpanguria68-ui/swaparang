@@ -63,8 +63,11 @@ const SUBJECT = /(?<![\p{L}\p{N}])(\p{Lu}\p{Ll}+) (?:\p{Lu}\.? )?(\p{Lu}\p{Ll}+)
 const NOT_SUBJECT = /^(?:the|new|north|south|east|west|northern|southern|eastern|western|central|united|great|saudi|sri|costa|el|puerto|sierra|burkina|hong|this|that|these|every|each|world|health|public|one|our|your|my)$/i;
 const subjectIn = (s: string): boolean => [...s.matchAll(SUBJECT)].some((m) => ![m[1], m[2]].some((w) => NOT_SUBJECT.test(w) || isNameStopword(w)));
 
-/** The writer's own: "I have …", "I was diagnosed with …", "my …"; not "I have a question about …" */
-const MY_OWN = /(?<![\p{L}\p{N}])(?:i(?:['’]ve|['’]m| have| had| am| was| got| take| suffer| need)?|my|we have)(?:[ ,]+(?:also|just|been|now|recently|still|currently|had|got|have|diagnosed|with|a|an|the|on|for|taking|take|suffering|suffer|from|living|tested|positive|being|treated|allergic|to|own|old|history|of|bad|very|daily|\d+ ?(?:mg|mcg|units?)|of)){0,7}[ ,]+$/iu;
+/**
+ * The writer's own, or the reader's in a letter: "I have …", "I was diagnosed with …", "my …", "you are being
+ * treated for …"; not "I have a question about …" or "if you have …"
+ */
+const MY_OWN = /(?<![\p{L}\p{N}])(?:(?<!(?:if|when|whether|unless|once|do|did|are|were|have|can|could|should|would|may|might|must|will) )you(?:['’](?:ve|re)| have| had| are| were| take| suffer)|your|i(?:['’]ve|['’]m| have| had| am| was| got| take| suffer| need)?|my|we have)(?:[ ,]+(?:also|just|been|now|recently|still|currently|had|got|have|diagnosed|with|a|an|the|on|for|taking|take|suffering|suffer|from|living|tested|positive|being|treated|allergic|to|own|old|history|of|bad|very|daily|\d+ ?(?:mg|mcg|units?)|of)){0,7}[ ,]+$/iu;
 
 /** Said of patients. The first group needs no known word after it, only a person in the sentence */
 const SAID_OPEN = "(?:diagnosed (?:as having|with)|allergic to|tested positive for|hospitali[sz]ed (?:for|with|due to)|operated (?:on )?for)";
