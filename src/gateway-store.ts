@@ -48,6 +48,8 @@ export interface InternalKey {
   owner: string;
   name: string;
   connectionId: string;
+  /** connections tried in this order when the first one is down, too slow to start or over its limit */
+  backupIds?: string[];
   /** sha256 of the full key */
   hash: string;
   /** first characters, for telling keys apart in the list */
@@ -83,6 +85,7 @@ const KEY_PREFIX = "swp_";
 export const isGatewayKey = (s: string) => s.startsWith(KEY_PREFIX) || s.startsWith("ck_");
 const MAX_CONNECTIONS = 200;
 const MAX_KEYS = 500;
+const MAX_BACKUPS = 3;
 
 function sha256(s: string): string {
   return crypto.createHash("sha256").update(s).digest("hex");
@@ -235,6 +238,7 @@ export class GatewayStore {
     if (!c || (user.role !== "admin" && c.owner !== user.id)) throw new Error("Connection not found.");
     this.connections = this.connections.filter((x) => x.id !== id);
     this.keys = this.keys.filter((k) => k.connectionId !== id);
+    for (const k of this.keys) if (k.backupIds) k.backupIds = k.backupIds.filter((x) => x !== id);
     this.persist();
   }
 
@@ -272,6 +276,7 @@ export class GatewayStore {
       owner: user.id,
       name,
       connectionId,
+      backupIds: this.checkedBackups(user.id, connectionId, input.backupIds),
       hash: sha256(secret),
       prefix: secret.slice(0, 10),
       // Images go out uncloaked, so only an admin may allow them
@@ -285,6 +290,36 @@ export class GatewayStore {
     this.persist();
     const { hash: _h, ...pub } = key;
     return { key: pub, secret };
+  }
+
+  /** Only connections the key's owner may use: text must never go to a service they didn't choose */
+  private checkedBackups(ownerId: string, connectionId: string, input: unknown): string[] {
+    if (input === undefined || input === null) return [];
+    if (!Array.isArray(input) || input.length > MAX_BACKUPS) throw new Error(`Choose at most ${MAX_BACKUPS} backups.`);
+    const usable = new Set(this.usableConnections(ownerId).map((c) => c.id));
+    const ids = [...new Set(input.map(String))].filter((id) => id !== connectionId);
+    if (ids.some((id) => !usable.has(id))) throw new Error("Pick backups you can use.");
+    return ids;
+  }
+
+  /** Where a key sends, in order: its own connection first. The key itself stays the same */
+  setRoute(user: { id: string; role: string }, id: string, input: { connectionId?: unknown; backupIds?: unknown }): PublicKey {
+    const k = this.keys.find((x) => x.id === id);
+    if (!k || (user.role !== "admin" && k.owner !== user.id)) throw new Error("Key not found.");
+    const first = input.connectionId === undefined ? k.connectionId : cleanText(input.connectionId, "Connection", 40);
+    if (!this.usableConnections(k.owner).some((c) => c.id === first)) throw new Error("Pick a connection this key's owner can use.");
+    const backups = this.checkedBackups(k.owner, first, input.backupIds === undefined ? k.backupIds : input.backupIds);
+    k.connectionId = first;
+    k.backupIds = backups;
+    this.persist();
+    const { hash: _h, ...pub } = k;
+    return pub;
+  }
+
+  /** The key's connection, then its backups: those its owner may still use */
+  routeOf(k: InternalKey): Connection[] {
+    const usable = this.usableConnections(k.owner);
+    return [k.connectionId, ...(k.backupIds ?? [])].map((id) => usable.find((c) => c.id === id)).filter((c): c is Connection => !!c);
   }
 
   /** Non-admins get at most the default quota; admins choose freely */

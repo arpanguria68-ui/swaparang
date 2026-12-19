@@ -9,6 +9,8 @@
  * is left to the local model (decision.ts), which is not asked about everyday words (isHindiCommon).
  */
 
+import { DEVANAGARI, DEVANAGARI_WEAK } from "./indian-names.js";
+
 /** A Devanagari letter, vowel sign or joiner: not the danda (।), which ends a sentence, nor a digit */
 const LETTER = "\\u0900-\\u0963\\u0970-\\u097F\\u200c\\u200d";
 const HINDI = /[ऀ-ॣ०-ॿ]/;
@@ -184,6 +186,8 @@ export function sharesHindiWord(real: string, fake: string): boolean {
 const beside = (text: string, a: Token, b: Token): boolean => /^[ \t.]{1,3}$/.test(text.slice(a.end, b.start));
 const isFirst = (t: Token) => FIRST_NAMES.has(t.n);
 const isSurname = (t: Token) => SURNAMES.has(t.n);
+/** A word of the long list, or of the short ones above */
+const listed = (t: Token) => !common(t.n) && (DEVANAGARI.has(t.n) || DEVANAGARI_WEAK.has(t.n) || isFirst(t) || isSurname(t));
 const nameWord = (t: Token) => !common(t.n) && !TITLES.has(t.n) && (!WORD_FORM.test(t.n) || isSurname(t));
 
 /** Names of people written in Devanagari */
@@ -231,7 +235,14 @@ export function detectHindiNames(text: string): HindiHit[] {
     const t = toks[i];
     const next = toks[i + 1];
     const pair = next !== undefined && beside(text, t, next) && isSurname(next);
-    if (isFirst(t) && (pair || !WEAK_FIRST.has(t.n))) {
+    // two to four listed words side by side, one of them seldom anything but a name ("सोमनाथ महतो")
+    let k = i;
+    while (k < toks.length && k - i < 4 && listed(toks[k]) && (k === i || beside(text, toks[k - 1], toks[k]))) k++;
+    if (k - i === 1 && next && DEVANAGARI.has(t.n) && beside(text, t, next) && nameWord(next)) k++;
+    if (k - i >= 2 && toks.slice(i, k).some((x) => DEVANAGARI.has(x.n))) {
+      add(t.start, toks[k - 1].end);
+      i = k - 1;
+    } else if (isFirst(t) && (pair || !WEAK_FIRST.has(t.n))) {
       let j = i + 1;
       while (j < toks.length && j - i < 4 && beside(text, toks[j - 1], toks[j]) && isSurname(toks[j])) j++;
       // a surname the list doesn't know, where the name has none yet ("राहुल बागड़ी")

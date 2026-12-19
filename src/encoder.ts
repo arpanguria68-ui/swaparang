@@ -3,6 +3,7 @@ import { detectHealth, HEALTH, type HealthOpts } from "./health.js";
 import { isLearnedFieldName } from "./header-words.js";
 import { codeAfterLabels, isCodeValue, isTypeWord } from "./code-values.js";
 import { casedNames, openEscapes } from "./escapes.js";
+import { isCommonWord } from "./common-words.js";
 import { hideKnownFileNames, keepOrdinaryParts } from "./path-names.js";
 import { detectLoneNames, isPlainWordUse, namesNobody } from "./plain-words.js";
 import { escapeRegExp, pseudonymize, replaceStandalone, type Vault as OpenMasqVault } from "@openmasq/redact";
@@ -14,7 +15,7 @@ import { guessGivesWay, noteGuess } from "./open-labels.js";
 import { FakeContext, generateFakeForConcept, inferIndianStatePrefix, isNonIdentifyingEmailDomain } from "./fakes.js";
 import { breathe } from "./limits.js";
 import { asciiDigits, detectHindiAddresses, detectHindiNames, hasHindi, insideHindiWord, isHindiCommon, sharesHindiWord } from "./hindi.js";
-import { detectPersonNames, isNameStopword } from "./names.js";
+import { detectPersonNames, isKnownName, isNameStopword } from "./names.js";
 import { detectStreetAddresses } from "./addresses.js";
 import { detectPaymentAddresses, detectRegexHits, isDecimalPart, LOOPBACK, onlyDecimals, looksLikeSecret } from "./regex.js";
 import { ColumnProfile, EncodedPayload, HandlingMode, Row } from "./types.js";
@@ -30,7 +31,7 @@ export interface EncodeValueOpts {
   handlingOverride?: HandlingMode;
   /** words of other real names in the same text, not yet in the vault: a person's stand-in never
    *  reuses one ("Neha Bose, Karan Mehra" made Karan "Neha Mukherjee") */
-  avoidNameWords?: Iterable<string>;
+  avoidNameWords?: ReadonlySet<string>;
   /** hidden only because its column holds many different labels (open-labels.ts) */
   guess?: boolean;
 }
@@ -165,10 +166,38 @@ function nameFromKnownEmail(name: string, state: SwaparangState): string | null 
 /** True when a stand-in name holds a word of another real name in the same text. Only the same text:
  *  a table of thousands of customers holds nearly every common first name, and avoiding them all
  *  would leave no stand-in names to pick from. */
-function reusesRealNameWord(fake: string, avoidWords?: Iterable<string>): boolean {
-  if (!avoidWords) return false;
-  const avoid = new Set([...avoidWords].map((w) => w.toLowerCase().replace(/[^\p{L}\p{M}]/gu, "")));
-  return nameWords(fake).some((w) => w.length >= 3 && avoid.has(w));
+function reusesRealNameWord(fake: string, avoid?: ReadonlySet<string>): boolean {
+  return !!avoid && nameWords(fake).some((w) => w.length >= 3 && avoid.has(w));
+}
+
+/** Every word of a text written with a capital: a stand-in with one of them would come back as another person */
+export const capitalWords = (text: string): Set<string> => new Set((text.match(/\p{Lu}[\p{L}\p{M}]{2,}/gu) ?? []).map((w) => w.toLowerCase()));
+
+/** The same value written another way: kept under its own type, so that it comes back exactly as it was written */
+const RESPACED = "Respaced";
+export const BARE_YEAR = /^(?:19|20)\d\d$/;
+const IN_WORDS = new Set(["PersonName", "CompanyName", "SupplierName", "City", "StreetAddress"]);
+
+/** The stand-in of a known value met in capitals or small letters ("ASHA RAO"), written the same way */
+function sameCase(rec: VaultRecord, written: string, state: SwaparangState): string {
+  if (written === rec.real || !IN_WORDS.has(rec.concept)) return rec.fake;
+  const known = state.vault.getByReal(RESPACED, written);
+  if (known) return known.fake;
+  const fake = written === written.toUpperCase() ? rec.fake.toUpperCase() : written === written.toLowerCase() ? rec.fake.toLowerCase() : rec.fake;
+  if (fake === rec.fake || state.vault.hasFake(fake) || state.vault.isKnownReal(fake)) return rec.fake;
+  return state.vault.put(written, fake, RESPACED, "replace").fake;
+}
+
+/** "Rao, Asha" is Asha Rao: her stand-in, turned round as well */
+function turnedRound(real: string, state: SwaparangState, opts?: EncodeValueOpts): string | null {
+  const m = /^([\p{L}\p{M}'’ -]+), (\p{Lu}[\p{L}\p{M}'’. -]+)$/u.exec(real);
+  if (!m) return null;
+  const known = state.vault.getByReal(RESPACED, real);
+  if (known) return known.fake;
+  const f = /^(.+) (\S+)$/.exec(encodeValue(`${m[2]} ${m[1]}`, "PersonName", state, opts));
+  if (!f) return null;
+  const fake = `${f[2]}, ${f[1]}`;
+  return state.vault.hasFake(fake) ? null : state.vault.put(real, fake, RESPACED, "replace").fake;
 }
 
 export function encodeValue(
@@ -190,6 +219,11 @@ export function encodeValue(
   if (namesNobody(real, concept)) return real;
   // "str" under "Email": the column's type
   if (isTypeWord(real)) return real;
+  // "born in 1975": a birth date is cut to its year anyway, and another year would be taken for every such year in the text
+  if (concept === "DOB" && handling === "replace" && BARE_YEAR.test(real)) return real;
+
+  const turned = concept === "PersonName" && handling === "replace" && real.includes(", ") ? turnedRound(real, state, opts) : null;
+  if (turned) return turned;
 
   const existing = state.vault.getByReal(concept, real);
   if (concept === "QuasiIdentifier") noteGuess(state.vault, real, !!opts?.guess, !existing);
@@ -228,7 +262,9 @@ export function encodeValue(
   const fromName = concept === "Email" ? emailLocalFromKnownName(real, state) : null;
   const fromEmail = concept === "PersonName" ? nameFromKnownEmail(real, state) : null;
 
-  for (let attempt = 0; attempt < 10; attempt++) {
+  // a text with nearly every stand-in name in it: better one of those again than no name at all
+  for (let n = 0; n < (opts?.avoidNameWords ? 20 : 10); n++) {
+    const attempt = n % 10;
     let candidate = generateFakeForConcept(concept, baseSeed, ctx, attempt);
     if (fromName && candidate.includes("@")) candidate = `${fromName}${attempt ? attempt + 1 : ""}${candidate.slice(candidate.lastIndexOf("@"))}`;
     if (fromEmail && attempt === 0) candidate = fromEmail;
@@ -247,7 +283,7 @@ export function encodeValue(
     //    customer's name would put that customer next to the patient's data
     if (state.vault.isKnownReal(candidate)) continue;
     // 4. nor reuse a word of another real person's name in the same text
-    if (concept === "PersonName" && reusesRealNameWord(candidate, opts?.avoidNameWords)) continue;
+    if (concept === "PersonName" && n < 10 && reusesRealNameWord(candidate, opts?.avoidNameWords)) continue;
     // 5. nor a word that stands for somebody's short name
     if (concept === "PersonName" && candidate.split(" ").some((w) => state.vault.getByFake(w)?.concept === NAME_PART)) continue;
 
@@ -328,13 +364,18 @@ interface PreparedText {
   needsOpenMasq: boolean;
 }
 
+/** "Room" or "Great" once taken for a name: where the text says it is one, the detectors find it there */
+const isSpreadWord = ({ real, concept }: { real: string; concept: string }): boolean =>
+  IN_WORDS.has(concept) && isCommonWord(real.trim()) && (!isKnownName(real.trim()) || /^(?:march|april|may|june|august)$/i.test(real.trim()));
+
 /**
  * A remembered value worth replacing wherever it appears. Not a short bare number: 880000 remembered as a
  * PIN code is also a balance elsewhere (a real PIN beside its city or label is found again by its detector),
  * so only long numbers (accounts, phones, ID numbers: 9 digits or more) are. Not a value with layout in it
  * ("Salt Lake       Arjun Sen"), left by a table once read as plain text. Nor code, learned before it was told apart.
  */
-export function replayable(real: string): boolean {
+export function replayable(real: string, concept = ""): boolean {
+  if (isSpreadWord({ real, concept })) return false;
   if (/\s{3,}|[\t\n]/.test(real) || isCodeValue(real) || isLearnedFieldName(real)) return false;
   if (/^[\d\s,.+\-/]+$/.test(real)) return real.replace(/\D/g, "").length >= 9;
   return true;
@@ -366,6 +407,8 @@ type TextOpts = {
   identitySeed?: string;
   /** stand-ins of the people named in full anywhere in the text this is a section of */
   namedInText?: Set<string>;
+  /** the capitalised words of that whole text */
+  textWords?: ReadonlySet<string>;
   health?: HealthOpts;
 };
 
@@ -433,7 +476,7 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
   const placed = detectLoneNames(working);
   const alone = [...hindiNames, ...placed].filter((d) => !/\s/.test(d.match));
   const detectedNames = [...hindiNames.filter((d) => /\s/.test(d.match)), ...detectPersonNames(working), ...placed.filter((d) => /\s/.test(d.match)), ...alone];
-  const textNameWords = detectedNames.flatMap((d) => nameWords(d.match));
+  const textNameWords = opts?.textWords ?? capitalWords(working);
   for (const detected of detectedNames) {
     // Prefer a known PersonName inside the run ("Escalate Aarav Sharma" -> "Aarav Sharma") so the
     // fake matches the one the structured column already produced
@@ -492,7 +535,7 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
   // 1b. Replay every other value the vault already knows
   for (const rec of state.vault.findCandidateRealsForText(working)) {
     if (rec.real.length < 3 || rec.handling !== "replace" || rec.concept === NAME_PART) continue; // short names: 1c
-    if ((!replayable(rec.real) && rec.concept !== "Respaced") || guessGivesWay(state.vault, rec)) continue;
+    if ((!replayable(rec.real, rec.concept) && rec.concept !== RESPACED) || guessGivesWay(state.vault, rec)) continue;
     const realLower = rec.real.toLowerCase();
     if (!workingLower.includes(realLower)) continue;
 
@@ -512,7 +555,7 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
       const start = m.index;
       const end = start + m[0].length;
       if (!overlapsClaimed(start, end) && !isPlainWordUse(rec.real, m[0]) && !insideHindiWord(working, start, end) && !isDecimalPart(working, start, end, true)) {
-        claimed.push({ start, end, fake: rec.fake });
+        claimed.push({ start, end, fake: sameCase(rec, m[0], state) });
         matches++;
       }
     }
@@ -535,7 +578,11 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
       if (!owners || isNameStopword(m[0]) || isHindiCommon(m[0])) continue;
       const only = owners.length === 1 ? owners[0] : undefined;
       const inName = only !== undefined && insideLongerName(working, start, end, only.real.toLowerCase().endsWith(` ${m[0].toLowerCase()}`));
-      const short = only && (inName || inText.has(only.fake) || opts?.namedInText?.has(only.fake)) ? shortStandIn(m[0], only, parts, state, workingLower) : null;
+      const named = only !== undefined && (inText.has(only.fake) || !!opts?.namedInText?.has(only.fake));
+      // "Price" is also a word: it is the person only where the text names them in full
+      if (!named && isCommonWord(m[0]) && !isKnownName(m[0])) continue;
+      // the short form wherever it is clear whose it is, so that it comes back as it was written
+      const short = only ? shortStandIn(m[0], only, parts, state, workingLower) : null;
       const fake = short ?? (only && !inName ? only.fake : encodeValue(m[0], "PersonName", state));
       if (!fake || fake === m[0]) continue;
       claimed.push({ start, end, fake });
@@ -752,7 +799,7 @@ async function runOpenMasqRaw(
   for (const rec of state.vault.findCandidateFakesForText(text)) {
     // it knows only Latin word ends and would replace "राम" in "रामपुर"; prepareText has done these.
     // It replaces what it knows inside a decimal too ("0.411001")
-    if (rec.handling !== "in-place" && !hasHindi(rec.real) && !isCodeValue(rec.real) && !isLearnedFieldName(rec.real) && !onlyDecimals(text, rec.real)) omVault[rec.fake] = rec.real;
+    if (rec.handling !== "in-place" && !hasHindi(rec.real) && !isCodeValue(rec.real) && !isLearnedFieldName(rec.real) && !isSpreadWord(rec) && !BARE_YEAR.test(rec.fake) && !onlyDecimals(text, rec.real)) omVault[rec.fake] = rec.real;
   }
   try {
     const res = await pseudonymize(text, {
@@ -761,6 +808,12 @@ async function runOpenMasqRaw(
       key: openMasqKey(state),
       disabledKinds: OPENMASQ_OFF
     });
+    // "born in 1975": kept away from it and put back (see encodeValue)
+    const years = [...new Set(res.matches.map((m) => m.value.trim()).filter((v) => BARE_YEAR.test(v)))];
+    if (years.length) {
+      const rest = await runOpenMasqRaw(years.reduce((t, y) => t.replace(new RegExp(`(?<!\\d)${y}(?!\\d)`, "g"), `__CLK_YEAR_${y}__`), text), state, skipCategories);
+      return rest && { ...rest, text: rest.text.replace(/__CLK_YEAR_(\d+)__/g, "$1") };
+    }
     let out = res.text;
     const placeholders: string[] = [];
     for (const m of res.matches) {
@@ -893,11 +946,11 @@ async function encodeLongText(text: string, state: SwaparangState, opts?: TextOp
   const terms = new Set<string>();
   for (const s of sections) for (const h of healthIn(s, state, opts?.health)) if (h.match.length >= 4) terms.add(h.match.toLowerCase());
   const namedInText = new Set<string>();
+  const textWords = capitalWords(text);
   for (const s of sections) {
     const names = [...detectHindiNames(s).filter((d) => /\s/.test(d.match)), ...detectPersonNames(s), ...detectLoneNames(s).filter((d) => !personNameParts(state).map.has(d.match.toLowerCase()))];
-    const words = names.flatMap((d) => nameWords(d.match));
     for (const d of names) {
-      if (!state.vault.getByReal("PersonName", d.match) && !knownAsOther(d.match, state)) encodeValue(d.match, "PersonName", state, { avoidNameWords: words });
+      if (!state.vault.getByReal("PersonName", d.match) && !knownAsOther(d.match, state)) encodeValue(d.match, "PersonName", state, { avoidNameWords: textWords });
       const known = state.vault.getByReal("PersonName", d.match);
       if (known) namedInText.add(known.fake);
     }
@@ -907,7 +960,7 @@ async function encodeLongText(text: string, state: SwaparangState, opts?: TextOp
   const knownAfter: number[] = [];
   let matchCount = 0;
   for (const s of sections) {
-    const r = await encodeTextUnshielded(s, state, { ...opts, namedInText, health: { ...opts?.health, terms } });
+    const r = await encodeTextUnshielded(s, state, { ...opts, namedInText, textWords, health: { ...opts?.health, terms } });
     out.push(r.cloaked);
     matchCount += r.matchCount;
     knownAfter.push(state.vault.size());
@@ -918,7 +971,7 @@ async function encodeLongText(text: string, state: SwaparangState, opts?: TextOp
     for (const rec of state.vault.findCandidateRealsForText(out[i])) {
       const n = order.get(rec);
       if (n === undefined || n < knownAfter[i] || rec.handling !== "replace" || rec.real.length < 5 || rec.concept === "PersonName" || rec.concept === NAME_PART) continue;
-      if (!out[i].includes(rec.real) || state.vault.hasFake(rec.real) || !replayable(rec.real) || guessGivesWay(state.vault, rec)) continue;
+      if (!out[i].includes(rec.real) || state.vault.hasFake(rec.real) || !replayable(rec.real, rec.concept) || guessGivesWay(state.vault, rec)) continue;
       const parts = splitStandalone(out[i], rec.real);
       matchCount += parts.length - 1;
       out[i] = parts.join(rec.fake);
@@ -992,7 +1045,7 @@ export async function nameFirst(texts: Iterable<string>, state: SwaparangState):
   for (const text of texts) {
     if (!text) continue;
     const found = [...detectPersonNames(text), ...detectLoneNames(text)];
-    const avoidNameWords = found.flatMap((d) => nameWords(d.match));
+    const avoidNameWords = capitalWords(text);
     for (const d of found) {
       if (state.vault.getByReal("PersonName", d.match) || knownAsOther(d.match, state)) continue;
       if (!/\s/.test(d.match) && personNameParts(state).map.has(d.match.toLowerCase())) continue;

@@ -29,6 +29,8 @@ export interface GatewayCall {
   keyName?: string;
   connectionId?: string;
   connectionName?: string;
+  /** services tried before the one that answered, and why each was passed over */
+  switched?: string;
   model?: string;
   stream: boolean;
   status: CallStatus;
@@ -65,6 +67,7 @@ export interface CallContext {
   owner?: string;
   connectionId?: string;
   connectionName?: string;
+  switched?: string;
   model?: string;
   stream?: boolean;
   replaced?: number;
@@ -115,6 +118,7 @@ export function finishCall(ctx: CallContext, path: string, httpStatus: number): 
     keyName: ctx.keyName,
     connectionId: ctx.connectionId,
     connectionName: ctx.connectionName,
+    switched: ctx.switched,
     model: ctx.model,
     stream: !!ctx.stream,
     status,

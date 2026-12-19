@@ -1024,7 +1024,7 @@ export function replayKnownReals(text: string, state: SwaparangState): { text: s
     // generalised values too ("1984-03-12" -> "Born 1984"): one-way, but never sent as they were
     if (rec.concept === NAME_PART || rec.real.length < 4 || !rec.fake) continue;
     if (rec.handling !== "replace" && !(rec.handling === "generalise" && rec.real.length >= 6)) continue;
-    if (!replayable(rec.real) || guessGivesWay(state.vault, rec)) continue;
+    if (!replayable(rec.real, rec.concept) || guessGivesWay(state.vault, rec)) continue;
     const r = rec.real.toLowerCase();
     for (let at = lower.indexOf(r); at >= 0; at = lower.indexOf(r, at + r.length)) {
       const end = at + r.length;

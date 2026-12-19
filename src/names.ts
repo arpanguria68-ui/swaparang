@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { isNonPiiTerm, nameGender } from "@openmasq/redact";
+import { isCommonWord } from "./common-words.js";
+import { LATIN, LATIN_WEAK } from "./indian-names.js";
 
 /**
  * Offline, rules-only person-name detector for free text (no NER model required).
@@ -21,7 +23,8 @@ export interface NameHit {
 }
 
 const HONORIFICS = new Set(
-  ["mr", "mrs", "ms", "miss", "mx", "dr", "prof", "shri", "sri", "smt", "kumari", "km", "er", "adv", "capt", "col", "maj", "lt", "justice", "sir", "madam"].map((s) => s)
+  ["mr", "mrs", "ms", "miss", "mx", "dr", "prof", "shri", "sri", "smt", "kumari", "km", "er", "adv", "capt", "col", "maj", "lt", "justice", "sir", "madam",
+    "cllr", "councillor", "alderman", "rev", "reverend", "sgt", "sergeant", "brig", "captain", "colonel", "lieutenant", "lord", "lady", "dame", "judge", "hon", "smti", "shrimati", "herr", "frau", "mme", "mlle", "senor", "senora", "signor", "signora"]
 );
 
 const SURNAMES = new Set(
@@ -61,7 +64,7 @@ const DENY = new Set(
     "team", "department", "dept", "support", "billing", "sales", "service", "services", "care", "desk", "office",
     "branch", "bank", "ltd", "limited", "pvt", "private", "corp", "corporation", "inc", "llc", "llp", "co", "company",
     "labs", "group", "holdings", "industries", "enterprises", "solutions", "technologies", "systems", "foundation",
-    "trust", "university", "college", "school", "hospital", "clinic", "ministry", "government", "council", "court",
+    "trust", "university", "college", "school", "hospital", "clinic", "ministry", "government", "council", "court", "courts", "act",
     "road", "street", "lane", "nagar", "colony", "sector", "block", "tower", "plaza", "park", "garden", "avenue",
     "city", "state", "district", "india", "new", "north", "south", "east", "west", "central", "airport", "station",
     "mumbai", "delhi", "bengaluru", "bangalore", "chennai", "kolkata", "hyderabad", "pune", "ahmedabad", "jaipur",
@@ -72,7 +75,7 @@ const DENY = new Set(
     "invoice", "ticket", "order", "account", "report", "request", "refund", "payment", "review", "status", "update",
     "customer", "client", "user", "admin", "manager", "director", "officer", "lead", "head", "agent", "executive",
     "patient", "nominee", "guardian", "applicant", "candidate", "employee", "spouse", "father", "mother", "husband",
-    "wife", "contact", "attn", "attention", "name",
+    "wife", "contact", "attn", "attention", "name", "title",
     // form and record status values ("Status: Active", "KYC: Verified"): read as names by the local models
     "active", "inactive", "pending", "approved", "rejected", "declined", "closed", "open", "verified", "unverified",
     "completed", "complete", "cancelled", "canceled", "blocked", "suspended", "expired", "valid", "invalid", "dormant",
@@ -133,11 +136,16 @@ const REACHED_AFTER = /^(?:,|:)? ?(?:(?:on|at|via) |[(<] ?|- ?)?(?:(?:on|at|his|
 const NOT_BEFORE_JI = /^(?:ha+n?|ji|namast[ea]y?|namaskar|pranam|ac+h+a|theek|thik|nahi+n?|na|guru|mata|pita|swami|pandit|doctor|master|bhai|didi|behen|bhabhi|chach[ai]|mam[ai]|dad[ai]|nan[ai]|aap|arre|are|suno|dekho|hello|hi|hey|ok(?:ay)?|yes|no|sorry|thanks?|please|sir|madam|bol(?:o|iye)?|kyun?|kya|aur|lekin|par|toh?|shukriya|dhanyavaad|beta|yaar)$/i;
 const HONORIFIC_BEFORE = new RegExp(`(?:^|[^A-Za-z])(?:${[...HONORIFICS].join("|")})\\.?\\s+$`, "i");
 
-const TOKEN = String.raw`[A-Z][a-z]+(?:['\-][A-Za-z]+)?`;
+// any alphabet with capitals ("Şirin", "Güler"), and a capital inside where names have one ("McDonald", "O'Brien")
+const LOW = String.raw`(?:\p{Ll}\p{M}*)+`;
+const TOKEN = String.raw`(?:(?:Mc|Mac|Fitz|De|Di|Le|La|O['’]|D['’])\p{Lu}\p{M}*${LOW}|\p{Lu}\p{M}*${LOW})(?:['’\-]\p{L}[\p{L}\p{M}]*)?`;
+/** "van der Velden", "da Silva", "al-Rashid": small words inside a name */
+const PARTICLE = "(?:van|von|der|den|del|della|di|da|dos|das|du|de|la|le|bin|binti|ibn|ter|ten|al|el)";
 // a middle initial ("John A Sample", "Priya K. Nair") sits inside the run; the span keeps it.
 // A run stays on its line and in its column: what follows a break is often a label or the next person.
 const GAP = String.raw`[^\S\r\n\t]+`;
-const RUN = new RegExp(String.raw`(?<![A-Za-z0-9_])${TOKEN}(?:${GAP}(?:[A-Z]\.?${GAP})?${TOKEN}){0,4}(?![A-Za-z0-9_])`, "g");
+const RUN = new RegExp(String.raw`(?<![\p{L}\p{N}_])${TOKEN}(?:${GAP}(?:\p{Lu}\.?${GAP}|(?:\p{Lu}\.){2,3}[ ]?)?(?:${PARTICLE}${GAP}){0,2}(?:al-|el-)?${TOKEN}){0,4}(?![\p{L}\p{N}_])`, "gu");
+const TOKENS = new RegExp(TOKEN, "gu");
 /** Only a break (and perhaps a middle initial) between two runs: a name may have wrapped there */
 const WRAP = /^\s+(?:[A-Z]\.?\s+)?$/;
 
@@ -150,7 +158,7 @@ const OPENERS = new Set(
   ]
 );
 
-const norm = (w: string) => w.toLowerCase().replace(/[^a-z']/g, "");
+const norm = (w: string) => w.normalize("NFD").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z']/g, "");
 
 /** Words that are never a person name on their own (question words, verbs, places, org words...). */
 // Document, banking and tax acronyms. Common words only in capitals: "PAN" is the tax ID, "Pan" and
@@ -188,6 +196,21 @@ const endOf = (w: Word) => w.start + w.word.length;
 const isSurname = (w: Word) => SURNAMES.has(norm(w.word));
 const isFirstName = (w: Word) => nameGender(w.word) !== null;
 
+const ordinary = (w: string) => isNameStopword(w) || isCommonWord(w) || OFFICES.has(norm(w)) || THINGS.has(norm(w));
+/** "Thoibi Haokip", "Satish Mahato": two words of Indian names, or a telling one beside a word that is not an everyday one */
+function isIndianName(tokens: Word[]): boolean {
+  const ends = [tokens[0], tokens[tokens.length - 1]].map((t) => t.word);
+  if (tokens.length < 2 || tokens.some((t) => ordinary(t.word))) return false;
+  const strong = ends.filter((w) => LATIN.has(norm(w))).length;
+  return strong + ends.filter((w) => LATIN_WEAK.has(norm(w)) || SURNAMES.has(norm(w)) || nameGender(w) !== null).length >= (strong ? 1 : 2);
+}
+
+/** Offices that follow a title without naming anybody: "Mr President", "Hon Secretary" */
+const OFFICES = new Set(["president", "chairman", "chairperson", "chair", "speaker", "mayor", "minister", "secretary", "chancellor", "registrar", "treasurer", "clerk", "judge", "vice", "deputy", "prime", "chief", "counsel", "adviser", "advisor", "solicitor", "barrister", "advocate", "general"]);
+const JOBS = new Set(["manager", "director", "officer", "executive", "agent", "lead", "head", "admin"]);
+/** A middle initial with its full stop: "Robin A. Tarch" */
+const MIDDLE_INITIAL = /\s\p{Lu}\.\s?(?:\p{Lu}\.\s?)?\p{Lu}\p{M}*\p{Ll}/u;
+
 /** Take the words that aren't part of a name off a run, and decide whether the rest is a person */
 function judge(text: string, run: Word[]): Run {
   const none: Run = { words: [], isName: false };
@@ -211,7 +234,18 @@ function judge(text: string, run: Word[]): Run {
   // Possessive belongs to the sentence, not the name: "Arjun Mehta's card" -> "Arjun Mehta" so it
   // maps to the same vault entry (and fake) as the name column, and "'s" stays in the text
   const last = tokens[tokens.length - 1];
-  if (/'s$/i.test(last.word) && last.word.length > 3) tokens[tokens.length - 1] = { word: last.word.slice(0, -2), start: last.start };
+  if (/['’]s$/i.test(last.word) && last.word.length > 3) tokens[tokens.length - 1] = { word: last.word.slice(0, -2), start: last.start };
+  if (honorific) {
+    // "Dr. Ilina Das Director": what follows the name is the job
+    if (OFFICES.has(norm(tokens[0].word))) return none;
+    const job = tokens.findIndex((tk, i) => i > 0 && !isSurname(tk) && (DENY.has(norm(tk.word)) || (i > 1 && isCommonWord(tk.word))));
+    if (job > 0) tokens.length = job;
+  }
+  // "Asha Rao Project Manager"
+  if (JOBS.has(norm(tokens[tokens.length - 1].word))) {
+    const named = tokens.findIndex((tk, i) => i > 0 && isSurname(tk));
+    if (named > 0) tokens.length = named + 1;
+  }
   if (tokens.some((tk) => DENY.has(norm(tk.word)))) return none;
   // A company name: drop its business words. "to" or "by" in front then says nothing about a person,
   // but an owner's name inside it ("Rajesh Sharma Textiles") is still one
@@ -220,7 +254,8 @@ function judge(text: string, run: Word[]): Run {
     cue = false;
   }
   if (tokens.length === 0) return none;
-  if (isNonPiiTerm(text.slice(tokens[0].start, endOf(tokens[tokens.length - 1])), "PERSON")) return none;
+  const whole = text.slice(tokens[0].start, endOf(tokens[tokens.length - 1]));
+  if (!honorific && isNonPiiTerm(whole, "PERSON")) return none;
 
   const multi = tokens.length >= 2;
   const thing = THINGS.has(norm(tokens[tokens.length - 1].word)) && /(?:^|[^A-Za-z])the\s+$/i.test(before(text, tokens[0].start));
@@ -228,13 +263,147 @@ function judge(text: string, run: Word[]): Run {
     honorific ||
     (multi && isSurname(tokens[tokens.length - 1])) ||
     (multi && !thing && isFirstName(tokens[0])) ||
-    (multi && cue) ||
+    (!thing && isIndianName(tokens)) ||
+    (multi && cue && !tokens.every((tk) => isCommonWord(tk.word))) ||
+    (multi && MIDDLE_INITIAL.test(whole) && !tokens.some((tk) => isCommonWord(tk.word))) ||
     (multi && REACHED_AFTER.test(text.slice(end, end + 110)));
   return { words: tokens, isName };
 }
 
+/** Columns of a page side by side ("Ilina Das  Director  Room"): the run ends where the next column starts */
+function columnCut(text: string, raw: Word[]): number {
+  return raw.findIndex((w, i) => i > 0 && /\s{2}/.test(text.slice(endOf(raw[i - 1]), w.start)) && (i > 1 || DENY.has(norm(w.word))));
+}
+
+const AT_EDGE = String.raw`(?<=^|[\t\n\r;|"(•]|; |[ ]{2})`;
+/** "Tansleby, Chris" and "Tansleby, C.A." on their own: a list, a table, an address book */
+const TURNED = new RegExp(String.raw`${AT_EDGE}(${TOKEN}(?:[ -]${TOKEN})?), (?:(${TOKEN})(?: \p{Lu}\.?| ${TOKEN})?|(?:\p{Lu}\.[ ]?){1,3})(?=$|[\t\n\r;|")(•]|[ ]{2}|[ ]?[<\d])`, "gu");
+/** Initials, with or without full stops ("J.", "C.-H.", "R K"), or a word with a capital, written in any way ("FELK", "McTORVEY") */
+const PIECE = String.raw`(?:\p{Lu}\p{M}*(?:\.[ ]?-?\p{Lu}\p{M}*){0,3}\.?(?![\p{L}\p{N}])|\p{Lu}[\p{L}\p{M}]+(?:['’\-]\p{L}[\p{L}\p{M}]*)*)`;
+const PIECES = String.raw`${PIECE}(?:(?:[ ]{1,2}|(?<=\.))(?:${PARTICLE}[ ]){0,2}${PIECE}){0,4}`;
+/** "Mr J. FELK", "Dr R R Velkande", "Shri Arjun Velkande" */
+const TITLED = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Shri|Sri|Smt|Sh|Kumari|Cllr|Councillor|Judge|Justice|Rev|Sir|Dame|MR|MRS|DR|SHRI|SMT)\.?[ ]{1,2}(${PIECES})`, "gu");
+/** "Cllrs T Orlan, N Bright and R Parish", "Judges Corvanti, Delmarou and Tarleby" */
+const TITLED_LIST = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:Cllrs|Councillors|Judges|Justices|Messrs|Drs|Professors|Profs)\.?[ ](${PIECES}(?:(?:, and |, | and | & )${PIECES}){1,40})`, "gu");
+/** An address line of a mail: everybody on it is somebody */
+const MAIL_LINE = /^[ \t>]*(?:to|cc|bcc|from)[ \t]*:(.*)$/gim;
+const MAILBOX = /([\p{L}\p{N}._%+-]{3,64})@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const CAPITAL_WORD = /(?<![\p{L}\p{N}@._-])\p{Lu}[\p{L}\p{M}]{3,}(?![\p{L}\p{N}@_])/gu;
+const INITIALS = new RegExp(String.raw`(?<![\p{L}\p{N}_.])((?:\p{Lu}\.[ ]?){1,4})(?=(${TOKEN}(?:[ ]${TOKEN}){0,2}))`, "gu");
+const NOT_INITIALS = new Set(["US", "USA", "UK", "UN", "EU", "DC", "NY", "LA", "PO", "UAE", "USSR", "UP", "MP", "AP", "HP"]);
+
+/** The part of a run of words that names somebody, when something beside it says it does; null when nothing is left */
+function namedPart(run: string): string | null {
+  let end = 0;
+  let word = false;
+  for (const m of run.matchAll(new RegExp(PIECE, "gu"))) {
+    const letters = m[0].replace(/[^\p{L}]/gu, "");
+    const initials = letters.length === 1 || m[0].includes(".");
+    if (!initials) {
+      const n = norm(m[0]);
+      if ((DENY.has(n) && (word || !/^(?:march|april|may|june|august)$/.test(n))) || BUSINESS.has(n) || OFFICES.has(n) || JOBS.has(n) || ACRONYMS.has(n)) break;
+      // "Mr Price" is somebody; "Mr FELK Counsel" ends at the job
+      if (word && isCommonWord(m[0]) && !SURNAMES.has(n)) break;
+      word = true;
+    }
+    end = m.index + m[0].length;
+  }
+  return word ? run.slice(0, end).replace(/['’]s$/i, "") : null;
+}
+
+/** Somebody named by what stands beside the name: a title, an address line, their own e-mail address */
+function besideNames(text: string): NameHit[] {
+  const out: NameHit[] = [];
+  const add = (at: number, run: string) => {
+    const match = namedPart(run);
+    if (match) out.push({ match, start: at, end: at + match.length });
+  };
+  for (const m of text.matchAll(TITLED)) add(m.index + m[0].length - m[1].length, m[1]);
+  for (const m of text.matchAll(TITLED_LIST)) {
+    const from = m.index + m[0].length - m[1].length;
+    const people = [...m[1].matchAll(new RegExp(PIECES, "gu"))];
+    // "the Judges Council, London and Paris"
+    if (namedPart(people[0][0])) for (const one of people) add(from + one.index, one[0]);
+  }
+  for (const line of text.matchAll(MAIL_LINE)) {
+    const from = line.index + line[0].length - line[1].length;
+    for (const m of line[1].matchAll(new RegExp(String.raw`(?<=^|;)\s*(${PIECES}, ${PIECES})(?=\s*(?:;|$|[<\[(]))`, "gu")))
+      if (!m[1].split(/[ ,]+/).some((w) => DENY.has(norm(w)) || BUSINESS.has(norm(w)))) out.push({ match: m[1], start: from + m.index + m[0].indexOf(m[1]), end: from + m.index + m[0].length });
+  }
+  // "Vormell ... vormell@office.example": a word near an address that has it in front of the @
+  // (a word in the addresses of three or more is their town or office)
+  if (text.includes("@")) {
+    const boxes = new Set([...text.matchAll(MAILBOX)].map((m) => norm(m[1])));
+    const shared = new Map<string, boolean>();
+    const isShared = (w: string) => {
+      if (!shared.has(w)) {
+        let n = 0;
+        for (const b of boxes) if (b.includes(w) && ++n === 3) break;
+        shared.set(w, n === 3);
+      }
+      return shared.get(w)!;
+    };
+    for (const m of text.matchAll(MAILBOX)) {
+      const box = norm(m[1]);
+      const from = Math.max(0, m.index - 250);
+      for (const w of text.slice(from, m.index).matchAll(CAPITAL_WORD)) {
+        if (!box.includes(norm(w[0])) || isNameStopword(w[0]) || OFFICES.has(norm(w[0])) || isCommonWord(w[0]) || /^\p{Lu}{2,5}$/u.test(w[0]) /* an office: "ICAR" */ || isShared(norm(w[0]))) continue;
+        out.push({ match: w[0], start: from + w.index, end: from + w.index + w[0].length });
+      }
+    }
+  }
+  return out;
+}
+
+/** Keep the longer of two that overlap */
+function together(hits: NameHit[], more: NameHit[]): NameHit[] {
+  const kept: NameHit[] = [];
+  for (const h of [...hits, ...more].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = kept[kept.length - 1];
+    if (!last || h.start >= last.end) kept.push(h);
+    else if (h.end - h.start > last.end - last.start) kept[kept.length - 1] = h;
+  }
+  return kept;
+}
+
+/** Names written with their initials in front, or the surname first; `found` are the hits of the main rules */
+function withInitials(text: string, found: NameHit[]): NameHit[] {
+  const turned: NameHit[] = [];
+  if (text.includes(", "))
+    for (const m of text.matchAll(TURNED)) {
+      const last = m[1].split(/[ -]/);
+      if (last.some(m[2] ? isNameStopword : ordinary) || (m[2] && (nameGender(m[2]) === null || (nameGender(last[0]) !== null && !SURNAMES.has(norm(last[0])))))) continue;
+      const match = m[0].trimEnd();
+      turned.push({ match, start: m.index, end: m.index + match.length });
+    }
+  const hits = turned.length ? found.filter((h) => !turned.some((t) => h.start < t.end && h.end > t.start)).concat(turned) : [...found];
+  const at = new Map(hits.map((h) => [h.start, h]));
+  for (const m of text.matchAll(INITIALS)) {
+    const from = m.index + m[0].length;
+    const letters = m[1].replace(/[^\p{L}]/gu, "");
+    if (NOT_INITIALS.has(letters)) continue;
+    const known = at.get(from);
+    if (known) {
+      known.start = m.index;
+      known.match = text.slice(m.index, known.end);
+      continue;
+    }
+    if (hits.some((h) => m.index < h.end && from + 1 > h.start)) continue;
+    const words = m[2].split(" ");
+    const stop = words.findIndex(ordinary);
+    if (stop === 0) continue;
+    if (stop > 0) words.length = stop;
+    // "B. Background", "hepatitis C. Zinc": one letter and a space may be a heading or the end of a sentence
+    const sure = letters.length > 1 || !m[1].endsWith(" ") || words.some(isKnownName) || /(?:[,;(]|\b(?:and|by|to|from|with|of))\s$|&\s$/.test(before(text, m.index));
+    if (!sure) continue;
+    const end = from + words.join(" ").length;
+    hits.push({ match: text.slice(m.index, end), start: m.index, end });
+  }
+  return hits.sort((a, b) => a.start - b.start);
+}
+
 export function detectPersonNames(text: string): NameHit[] {
-  if (!text || !/[A-Z][a-z]/.test(text)) return [];
+  if (!text || !/\p{Lu}\p{M}*\p{L}/u.test(text)) return [];
   const hits: NameHit[] = [];
   const add = (words: Word[]) => {
     const start = words[0].start;
@@ -253,7 +422,12 @@ export function detectPersonNames(text: string): NameHit[] {
   RUN.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = RUN.exec(text)) !== null) {
-    const raw = [...m[0].matchAll(new RegExp(TOKEN, "g"))].map((t) => ({ word: t[0], start: m!.index + t.index! }));
+    let raw = [...m[0].matchAll(TOKENS)].map((t) => ({ word: t[0], start: m!.index + t.index! }));
+    const cut = columnCut(text, raw);
+    if (cut > 0) {
+      raw = raw.slice(0, cut);
+      RUN.lastIndex = endOf(raw[cut - 1]);
+    }
     const run = judge(text, raw);
     const a: Run | undefined = held;
     if (a && a.words.length > 0 && m.index - heldEnd < 100 && WRAP.test(text.slice(heldEnd, m.index))) {
@@ -284,5 +458,5 @@ export function detectPersonNames(text: string): NameHit[] {
     heldEnd = RUN.lastIndex;
   }
   release();
-  return hits;
+  return together(withInitials(text, hits), besideNames(text));
 }

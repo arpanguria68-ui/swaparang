@@ -21,7 +21,7 @@ import { isLocalEndpoint } from "./column-model.js";
 import { effectiveHandling } from "./compliance.js";
 import { ontology } from "./context.js";
 import { EMAIL_IN_TEXT } from "./decision.js";
-import { encodeValue } from "./encoder.js";
+import { capitalWords, encodeValue } from "./encoder.js";
 import { breathe } from "./limits.js";
 
 export interface TextSpan {
@@ -290,7 +290,8 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
           if (cache.size > max) cache.delete(cache.keys().next().value!);
         }
         // every person the model found in this text: no one's stand-in reuses another one's name
-        const nameWordsHere = spans.filter((sp) => conceptForLabel(sp.label) === "PersonName").flatMap((sp) => sp.text.toLowerCase().split(/\s+/));
+        const nameWordsHere = capitalWords(text);
+        for (const sp of spans) if (conceptForLabel(sp.label) === "PersonName") for (const w of sp.text.toLowerCase().split(/\s+/)) nameWordsHere.add(w);
         const outside = spans.length ? withoutEmails(text) : "";
         for (const [i, sp] of spans.entries()) {
           if (i % 25 === 24) await breathe();

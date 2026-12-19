@@ -1222,7 +1222,9 @@ export function createApp(opts?: {
 
   app.patch("/api/gateway/keys/:id", (req, res) => {
     try {
-      res.json({ key: gatewayStore.setQuota(userOf(res), String(req.params.id), (req.body ?? {}).monthlyQuota) });
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const route = b.connectionId !== undefined || b.backupIds !== undefined;
+      res.json({ key: route ? gatewayStore.setRoute(userOf(res), String(req.params.id), b) : gatewayStore.setQuota(userOf(res), String(req.params.id), b.monthlyQuota) });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

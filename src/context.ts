@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { MEASURE_WORDS } from "./column-values.js";
+import { isCommonWord } from "./common-words.js";
+import { isKnownName } from "./names.js";
 import ontologyData from "./ontology.json" with { type: "json" };
 import { detectPrimaryConceptForValue, excelSerialToIso, isLikelyExcelSerialDate } from "./regex.js";
 import { effectiveHandling } from "./compliance.js";
@@ -285,7 +287,12 @@ export function classifyColumns(
       }).length;
       // Variety must come from the letters: "item 1" ... "item 19" are one label with a counter
       const distinct = new Set(strValues.map((v) => v.toLowerCase().replace(/\d+/g, "#"))).size;
-      if (labelLike / strValues.length >= 0.7 && distinct >= 20 && distinct / strValues.length >= 0.2) {
+      // "Deputy Prime Minister", "Head of Estates": posts and departments, in everyday words
+      const everyday = strValues.filter((v) => {
+        const words = v.match(/\p{L}{3,}/gu) ?? [];
+        return words.length > 0 && words.every((w) => !isKnownName(w) && isCommonWord(w));
+      }).length;
+      if (everyday / strValues.length < 0.6 && labelLike / strValues.length >= 0.7 && distinct >= 20 && distinct / strValues.length >= 0.2) {
         // Keep a textual concept the header already suggested (nicer fakes), else a generic token
         // (only one that is actually replaced: a pass-through guess like "Country" for "NATIONAL ID"
         // would send every value in clear)

@@ -2332,7 +2332,7 @@ async function loadGateway() {
     ? `<div class="table-wrap" style="margin-top:0;"><table class="data-table compact"><thead><tr><th>Name</th><th>Key</th><th>Sends to</th><th class="num">This month</th><th>Last used</th><th></th></tr></thead><tbody>${data.keys
         .map(
           (k) =>
-            `<tr><td>${escapeHtml(k.name)}${k.allowImages ? ' <span class="pill warn">images</span>' : ""}</td><td><code>${escapeHtml(k.prefix)}…</code></td><td>${escapeHtml(connName(k.connectionId))}</td><td class="num" title="chat requests + MCP tool calls this month">${gwUsage(k)}${isAdmin ? ` <button class="btn small" data-quota="${escapeHtml(k.id)}" data-name="${escapeHtml(k.name)}" data-current="${k.monthlyQuota || 0}">Quota</button>` : ""}</td><td>${k.lastUsedAt ? escapeHtml(k.lastUsedAt.slice(0, 16).replace("T", " ")) : "never"}</td><td><button class="btn small danger" data-revoke="${escapeHtml(k.id)}" data-name="${escapeHtml(k.name)}">Revoke</button></td></tr>`
+            `<tr><td>${escapeHtml(k.name)}${k.allowImages ? ' <span class="pill warn">images</span>' : ""}</td><td><code>${escapeHtml(k.prefix)}…</code></td><td>${[k.connectionId, ...(k.backupIds || [])].map((id) => escapeHtml(connName(id))).join(', then ')} <button class="btn small" data-route="${escapeHtml(k.id)}">Change</button></td><td class="num" title="chat requests + MCP tool calls this month">${gwUsage(k)}${isAdmin ? ` <button class="btn small" data-quota="${escapeHtml(k.id)}" data-name="${escapeHtml(k.name)}" data-current="${k.monthlyQuota || 0}">Quota</button>` : ""}</td><td>${k.lastUsedAt ? escapeHtml(k.lastUsedAt.slice(0, 16).replace("T", " ")) : "never"}</td><td><button class="btn small danger" data-revoke="${escapeHtml(k.id)}" data-name="${escapeHtml(k.name)}">Revoke</button></td></tr>`
         )
         .join("")}</tbody></table></div>`
     : `<div class="subtitle">No keys yet.</div>`;
@@ -2421,11 +2421,48 @@ document.getElementById("gwKeyBtn")?.addEventListener("click", async () => {
   loadGateway();
 });
 
+/** Choose the services a key sends to, in order */
+function openRoute(id) {
+  const k = GW.keys.find((x) => x.id === id);
+  if (!k) return;
+  const form = document.getElementById("gwRoute");
+  const usable = GW.connections.filter((c) => c.scope === "org" || c.owner === k.owner);
+  const options = usable.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${c.defaultModel ? ` (${escapeHtml(c.defaultModel)})` : ""}</option>`).join("");
+  [k.connectionId, ...(k.backupIds || []), "", "", ""].slice(0, 4).forEach((v, i) => {
+    const sel = document.getElementById(`gwRoute${i}`);
+    sel.innerHTML = (i ? '<option value="">None</option>' : "") + options;
+    sel.value = v;
+  });
+  document.getElementById("gwRouteTitle").textContent = `Where ${k.name} sends`;
+  form.dataset.key = id;
+  form.hidden = false;
+  form.scrollIntoView({ block: "nearest" });
+  document.getElementById("gwRoute0").focus();
+}
+document.getElementById("gwRouteCancel")?.addEventListener("click", () => (document.getElementById("gwRoute").hidden = true));
+document.getElementById("gwRoute")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const [connectionId, ...backups] = [0, 1, 2, 3].map((i) => document.getElementById(`gwRoute${i}`).value);
+  const res = await fetch(`/api/gateway/keys/${encodeURIComponent(form.dataset.key)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ connectionId, backupIds: backups.filter(Boolean) })
+  });
+  const data = await res.json().catch(() => ({}));
+  gwStatus(res.ok ? `Saved where ${data.key.name} sends. The key itself hasn't changed.` : data.error || "Could not save it.", res.ok ? "ok" : "error");
+  if (!res.ok) return;
+  form.hidden = true;
+  loadGateway();
+});
+
 document.getElementById("gatewayCard")?.addEventListener("click", async (e) => {
   const copy = e.target.closest("[data-copy]");
   const delConn = e.target.closest("[data-delconn]");
   const revoke = e.target.closest("[data-revoke]");
   const quota = e.target.closest("[data-quota]");
+  const route = e.target.closest("[data-route]");
+  if (route) return openRoute(route.dataset.route);
   if (quota) {
     const v = window.prompt(`Monthly calls for ${quota.dataset.name} (chat requests + MCP tool calls). 0 = unlimited.`, quota.dataset.current);
     if (v === null) return;
@@ -2675,6 +2712,7 @@ function renderTrafficCalls(calls) {
         c.sent !== undefined ? `<div class="traffic-label">What ${escapeHtml(c.connectionName ?? "the AI service")} received</div><pre class="code-box traffic-pre">${escapeHtml(c.sent || "(no text)")}</pre>` : "",
         c.reply ? `<div class="traffic-label">What it sent back (before real values were put back)</div><pre class="code-box traffic-pre">${escapeHtml(c.reply)}</pre>` : "",
         c.error ? `<div class="traffic-label">Problem</div><pre class="code-box traffic-pre">${escapeHtml(c.error)}</pre>` : "",
+        c.switched ? `<div class="traffic-label">Tried first</div><div>${escapeHtml(c.switched)}</div>` : "",
         c.blockedBy ? `<div class="traffic-label">Blocked by</div><div>${escapeHtml(c.blockedBy)}</div>` : "",
         `<div class="traffic-meta">${escapeHtml(
           [

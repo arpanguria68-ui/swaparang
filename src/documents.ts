@@ -278,12 +278,15 @@ function withoutAccents(text: string): string {
   return text.replace(/[\p{Script=Latin}]\p{M}*/gu, (c) => c.normalize("NFD").replace(/\p{M}/gu, ""));
 }
 
+const MEDICAL_CORE = new Set(["Patient", "Diagnosis", "Prescription", "Lab result"]);
 function scoreAll(text: string): { id: string; score: number; signals: string[]; best: number }[] {
   const damp = proseShare(text) >= 0.5 ? 0.6 : 1;
   const plain = withoutAccents(text);
   return Object.entries(OCR_SIGNS)
     .map(([id, signs]) => {
-      const hit = signs.filter((s) => s.rx.test(text) || (plain !== text && s.rx.test(plain)));
+      let hit = signs.filter((s) => s.rx.test(text) || (plain !== text && s.rx.test(plain)));
+      // a ward, a hospital and a doctor are also an address list or a staff directory: a medical paper has a patient or findings
+      if (id === "medical" && !hit.some((s) => MEDICAL_CORE.has(s.name))) hit = hit.slice(0, 1);
       return { id, score: Math.round(Math.min(1, hit.reduce((a, s) => a + s.w, 0)) * damp * 100) / 100, signals: hit.map((s) => s.name), best: Math.max(0, ...hit.map((s) => s.w)) };
     })
     .sort((a, b) => b.score - a.score);

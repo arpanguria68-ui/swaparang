@@ -126,11 +126,12 @@ export function parseDelimitedText(text: string, sheetName = "Sheet1", delimiter
   return normalizeTableCells({ sheetName, headers, rows });
 }
 
-export function serializeToCsv(headers: string[], rows: Row[]): string {
+/** `quote`: also in quotes, though it needs none itself (a stand-in whose real value holds a comma) */
+export function serializeToCsv(headers: string[], rows: Row[], quote?: (v: string) => boolean): string {
   const escape = (v: CellValue): string => {
     if (v === null || v === undefined) return "";
     const s = String(v);
-    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    if (/[",\r\n]/.test(s) || quote?.(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };
   const lines = [headers.map(escape).join(",")];
@@ -314,13 +315,15 @@ export function parsePlainTextData(text: string, sheetName = "TextNotes"): Sheet
  * A text file's words, in whatever encoding it was saved. Excel's "Unicode" exports are UTF-16: read as
  * UTF-8 every letter is followed by an unseen zero, so no rule knows a name or a number, and an AI still does.
  */
+const WINDOWS_1252 = "€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ";
 export function readText(file: Buffer): string {
   const utf16 = file[0] === 0xff && file[1] === 0xfe ? "utf-16le" : file[0] === 0xfe && file[1] === 0xff ? "utf-16be" : file.length > 3 && !file[1] && !file[3] && file[0] && file[2] ? "utf-16le" : file.length > 3 && !file[0] && !file[2] && file[1] && file[3] ? "utf-16be" : undefined;
   if (utf16) return new TextDecoder(utf16).decode(file);
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file);
   } catch {
-    return new TextDecoder("windows-1252").decode(file); // older Windows programs: "José"
+    // older Windows programs: "José". Node reads 0x80-0x9F as control characters; there they are quotes, dashes and the euro sign
+    return file.toString("latin1").replace(/[\x80-\x9f]/g, (c) => WINDOWS_1252[c.charCodeAt(0) - 0x80]);
   }
 }
 
@@ -372,6 +375,7 @@ function normalizeExcelCell(val: ExcelJS.CellValue): CellValue {
   if (val === null || val === undefined) return null;
   if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") return val;
   // a time without a date is kept as a moment on Excel's day zero
+  if (val instanceof Date && Number.isNaN(val.getTime())) return null; // a formula that gave no date, in a cell shown as one
   if (val instanceof Date) return val.getTime() < Date.UTC(1900, 0, 1) ? val.toISOString().slice(11, 19) : val.toISOString().slice(0, 10);
   if (typeof val === "object") {
     if ("formula" in val && val.formula) {
@@ -529,8 +533,9 @@ export async function parseXlsxBuffer(buffer: Buffer): Promise<SheetTable[]> {
   // Charts and pictures are not read, and exceljs fails on the whole file when another program drew them
   // (openpyxl, LibreOffice): leave them out
   const skip = async () => undefined;
-  Object.assign(wb.xlsx, { _processDrawingEntry: skip, _processDrawingRelsEntry: skip });
-  await wb.xlsx.load(buffer as unknown as ArrayBuffer, { ignoreNodes: ["drawing", "legacyDrawing", "picture"] } as never).catch((e: unknown) => {
+  // Nor are the filter buttons of a table, on which it fails when they are fewer or more than its columns
+  Object.assign(wb.xlsx, { _processDrawingEntry: skip, _processDrawingRelsEntry: skip, _processTableEntry: skip });
+  await wb.xlsx.load(buffer as unknown as ArrayBuffer, { ignoreNodes: ["drawing", "legacyDrawing", "picture", "tableParts"] } as never).catch((e: unknown) => {
     throw new WorkbookError(e);
   });
   const tables: SheetTable[] = [];
