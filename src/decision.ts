@@ -339,7 +339,7 @@ export function maskTechnical(text: string): string {
 export function isFieldLabel(span: string, after: string): boolean {
   if (/^(?:[^\S\r\n]+\p{Ll}{1,4}\.?){1,2}[^\S\r\n]*:(?!\/\/)/u.test(after)) return true; // "Bill to:", "Sold by:"
   if (!/^[^\S\r\n]*:(?!\/\/)/u.test(after)) return false;
-  if (detectPersonNames(span).length) return false;
+  if (detectPersonNames(span).some((h) => h.end === span.length)) return false; // "Kabir Sethi:", not "Kabir Sethi  Emp ID:"
   return !nameGender(span.split(/\s+/)[0]);
 }
 

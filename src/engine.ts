@@ -365,7 +365,7 @@ export class SwaparangEngine {
     if (passCols.length > 0) {
       const hiddenByReal = new Map<string, string>();
       for (const rec of this.state.vault.allRecords()) {
-        if (rec.handling === "replace" && rec.concept !== NAME_PART && rec.real.length >= 3 && replayable(rec.real)) hiddenByReal.set(rec.real.trim().toLowerCase(), rec.fake);
+        if (rec.handling === "replace" && rec.concept !== NAME_PART && rec.real.length >= 3 && replayable(rec.real, rec.concept)) hiddenByReal.set(rec.real.trim().toLowerCase(), rec.fake);
       }
       for (const r of cloakedRows) {
         for (const h of passCols) {

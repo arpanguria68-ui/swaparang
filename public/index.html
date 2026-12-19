@@ -298,6 +298,17 @@
               </div>
               <div class="btn-row"><button id="gwKeyBtn" class="btn small primary">Create key</button></div>
             </details>
+            <form class="guard-add" id="gwRoute" hidden>
+              <h4 id="gwRouteTitle">Where this key sends</h4>
+              <p class="subtitle">A backup is used only when the one before it is down, too slow to start or over its limit. It gets the same text with stand-ins and answers with its own model. Text never goes to a service that isn't chosen here.</p>
+              <div class="grid-2">
+                <div><label class="field-label" for="gwRoute0">Sends to</label><select id="gwRoute0"></select></div>
+                <div><label class="field-label" for="gwRoute1">First backup</label><select id="gwRoute1"></select></div>
+                <div><label class="field-label" for="gwRoute2">Second backup</label><select id="gwRoute2"></select></div>
+                <div><label class="field-label" for="gwRoute3">Third backup</label><select id="gwRoute3"></select></div>
+              </div>
+              <div class="btn-row"><button class="btn small primary">Save</button><button type="button" id="gwRouteCancel" class="btn small">Cancel</button></div>
+            </form>
             <h3 class="gw-h">Connect a harness</h3>
             <label class="field-label" for="gwHarness">Harness, IDE, SDK or tool</label>
             <select id="gwHarness"></select>

@@ -1141,11 +1141,11 @@ test("28. Lone name parts are hidden; descriptive columns reach the model; searc
   const st = new SwaparangState({ salt: "lone-name" });
   const res = await new SwaparangEngine(st).cloakTable(tables[0]);
 
-  // Unique first name -> that person's fake full name (hidden, and decodes to the full real name)
-  const fatimaFake = String(res.cloakedRows[0]["Full Name"]);
+  // Unique first name -> the first name of that person's stand-in (hidden, and comes back as it was written)
+  const fatimaFake = String(res.cloakedRows[0]["Full Name"]).split(" ")[0];
   const q = (await encodeText("What did Fatima ask the bank for?", st)).cloaked;
   assert.equal(q, `What did ${fatimaFake} ask the bank for?`);
-  assert.equal(decodeText(q, st).restored, "What did Fatima Sheikh ask the bank for?");
+  assert.equal(decodeText(q, st).restored, "What did Fatima ask the bank for?");
   // Shared first name (two Arjuns) -> still hidden, but not pinned to either person
   const q2 = (await encodeText("Did Arjun report anything?", st)).cloaked;
   assert.ok(!/Arjun/.test(q2), q2);
@@ -2269,12 +2269,14 @@ test("45. Vault poisoning: one-word 'name' verdicts are refused, and an admin ca
     fs.mkdirSync(path.dirname(vaultFile), { recursive: true });
     const st = new SwaparangState({ persistPath: vaultFile, persistPassphrase: "p".repeat(32) });
     encodeValue("Gold", "PersonName", st);
-    assert.notEqual((await encodeText("Gold", st)).cloaked, "Gold", "poisoned: the word is swapped");
+    assert.equal((await encodeText("Gold", st)).cloaked, "Gold", "an everyday word taken for a name doesn't spread");
+    encodeValue("Quartzite", "PersonName", st);
+    assert.notEqual((await encodeText("Quartzite", st)).cloaked, "Quartzite", "poisoned: the word is swapped");
     const r = await fetch(`${base}/api/users/${owner}/vault/reset`, { method: "POST" });
     assert.equal(r.status, 200);
     assert.ok(!fs.existsSync(vaultFile), "vault file removed");
     const fresh = new SwaparangState({ persistPath: vaultFile, persistPassphrase: "p".repeat(32) });
-    assert.equal((await encodeText("Gold", fresh)).cloaked, "Gold", "after reset the word is left alone");
+    assert.equal((await encodeText("Quartzite", fresh)).cloaked, "Quartzite", "after reset the word is left alone");
   } finally {
     await mcpHttp?.close();
     await new Promise((r) => server.close(r));
@@ -8448,7 +8450,7 @@ test("159. A name alone is hidden where its place says it is one; roles, documen
   // a lone name is the person already known by it, and stays one person in later messages
   const state = fresh();
   const whole = (await encodeText("Asha Kulkarni called.", state)).cloaked.replace(" called.", "");
-  assert.equal((await encodeText("Dear Asha,\nthank you.", state)).cloaked, `Dear ${whole},\nthank you.`);
+  assert.equal((await encodeText("Dear Asha,\nthank you.", state)).cloaked, `Dear ${whole.split(" ")[0]},\nthank you.`);
   const tanmay = (await encodeText("Prepared by Tanmay", state)).cloaked.replace("Prepared by ", "");
   assert.ok((await encodeText("What did Tanmay say?", state)).cloaked.includes(tanmay));
   // a name one cell marks is hidden in the cells above it too
@@ -9363,4 +9365,176 @@ test("183. Excel-style requests on services other than Claude's: each one's own 
     sv.close();
     up.close();
   }
+});
+
+test("184. Text comes back as it was written, everyday words don't spread, and names in other forms are found", async () => {
+  const { detectPersonNames } = await import("../src/names.js");
+  const { readText } = await import("../src/formats.js");
+  const { classifyByRules } = await import("../src/documents.js");
+  const names = (t: string) => detectPersonNames(t).map((h) => h.match);
+  assert.deepEqual(names("Cllr Orlan met Mrs Price and C.A. Tansleby"), ["Orlan", "Price", "C.A. Tansleby"]);
+  assert.deepEqual(names("Dr. Ilina Das  Director  Room 14"), ["Ilina Das"]);
+  assert.deepEqual(names("Mr Güler wrote to Anna van der Velden"), ["Güler", "Anna van der Velden"]);
+  assert.deepEqual(names("Mr President of the U.S. Government\nB. Background"), []);
+  // a title, an address line or their own e-mail address says it is somebody, whatever the name
+  assert.deepEqual(names("Mr J. FELK Counsel, Ms K. McTORVEY, Agent, Dr R R Velkande Principal Scientist"), ["J. FELK", "K. McTORVEY", "R R Velkande"]);
+  assert.deepEqual(names("Cllrs T Bright, N Brown and R Parish. Judges Corvanti, Orsetku and Zelmarczyk"), ["T Bright", "N Brown", "R Parish", "Corvanti", "Orsetku", "Zelmarczyk"]);
+  assert.deepEqual(names("To: Morvelli, Joe; Sorn, Andrea; Tarrigo, Joe\nSubject: Gas"), ["Morvelli, Joe", "Sorn, Andrea", "Tarrigo, Joe"]);
+  assert.deepEqual(names("| Vormell | Legal Adviser | New Delhi | vormell@office.example"), ["Vormell"]);
+  assert.deepEqual(names("The Judges Council, London. Judge Advocate General. Contact Support, support@acme.example"), []);
+  const st = new SwaparangState({ salt: "as-written" });
+  for (const w of ["Room", "Great"]) encodeValue(w, "PersonName", st);
+  const plain = "Great news: the room is ready. Room 12 is free.";
+  assert.equal((await encodeText(plain, st)).cloaked, plain);
+  await encodeText("Ramesh Sharma called.", st);
+  for (const t of ["RAMESH SHARMA called Ramesh.", "Sharma, Ramesh\nPhone list", "The lease expired on 3 January 1985.", "Address: the licensee shall notify 12 parties. Expenses of the Mark and Product are set out in full in this long and winding first paragraph of it"]) {
+    const { cloaked } = await encodeText(t, st);
+    assert.ok(!/ramesh|sharma/i.test(cloaked), cloaked);
+    assert.equal(decodeText(cloaked, st, { context: cloaked }).restored, t);
+  }
+  // a soldier called May in a sheet is not the month of May in every later text
+  encodeValue("MAY", "PersonName", st);
+  assert.equal((await encodeText("The court met on 3 May and again in May.", st)).cloaked, "The court met on 3 May and again in May.");
+  assert.ok(!(await encodeText("Mrs May asked for a copy.", st)).cloaked.includes("May"));
+  // the library restores a lone year as part of a date: not when the text has that year itself, or the date is somebody else's
+  const dated = new SwaparangState({ salt: "dates" });
+  dated.vault.put("28 October 1991", "21 October 1992", "DOB", "replace");
+  const act = "The 1992 Act came in October 1992.";
+  assert.equal(decodeText(act, dated, { context: act }).restored, act);
+  assert.equal(decodeText("Both 1992.", dated, { context: "Born 21 October 1992. The 1992 Act." }).restored, "Both 1992.");
+  assert.equal(decodeText("Born in 1992.", dated, { context: "Born 21 October 1992." }).restored, "Born in 1991.");
+  // a birth year is already the general form of a birth date; another year in its place would change every such year
+  const born = "The applicant was born in 1975. The law of 1975 was changed in 1992, 1961 and 1984.";
+  assert.equal((await encodeText(born, st)).cloaked, born);
+  st.vault.put("1975", "1992", "DOB", "replace");
+  assert.equal(decodeText(born, st, { context: born }).restored, born, "nor one learned before");
+  assert.ok(!(await encodeText("Tele 011-23456789", st)).cloaked.includes("23456789"));
+  assert.equal(readText(Buffer.from([0x93, 0x41, 0x92, 0xe9])), "“A’é");
+  assert.notEqual(classifyByRules("Dr. A Rao, Hospital Road, Ward 4, OPD block\nDr. B Sen, Clinic Street").confidence >= 0.6, true);
+});
+
+test("185. A key's backups answer when a service is down, over its limit or too slow, and nothing else gets the text", async () => {
+  const http = await import("node:http");
+  const { createApp } = await import("../src/server.js");
+  const got: Record<string, string[]> = {};
+  let mode: Record<string, string> = {};
+  const up = http.createServer((q, r) => {
+    let d = "";
+    q.on("data", (c) => (d += c));
+    q.on("end", () => {
+      if (q.method === "GET") return void r.end(JSON.stringify({ data: [] }));
+      const who = q.url!.split("/")[1];
+      (got[who] ??= []).push(d);
+      const b = JSON.parse(d);
+      const how = mode[who] ?? "ok";
+      if (how === "slow") return; // never answers
+      if (how === "cut") return void q.socket.destroy();
+      if (how !== "ok") {
+        r.statusCode = Number(how);
+        return void r.end(JSON.stringify({ error: { message: `said ${how}` } }));
+      }
+      const mail = d.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "";
+      const content = `${b.model} wrote to ${mail}`;
+      if (!b.stream) return void r.end(JSON.stringify({ choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }] }));
+      r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`);
+      r.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>((r) => up.listen(0, "127.0.0.1", () => r()));
+  const { app } = createApp({ auth: "off", salt: "backup", usersPath: null, gatewayPath: null, guardrailsPath: null, rulesPath: null } as any);
+  const sv = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => sv.once("listening", () => r()));
+  const base = `http://127.0.0.1:${(sv.address() as any).port}`;
+  const send = async (p: string, b: unknown, h: Record<string, string> = {}, method = "POST") => fetch(base + p, { method, headers: { "content-type": "application/json", ...h }, body: JSON.stringify(b) });
+  const before = process.env.SWAPARANG_SWITCH_AFTER_SECONDS;
+  process.env.SWAPARANG_SWITCH_AFTER_SECONDS = "0.3";
+  try {
+    let n = 0;
+    // fresh connections each time: a service that failed is tried last for a minute
+    const setup = async (how: Record<string, string>) => {
+      const run = `r${n++}`;
+      const id: Record<string, string> = {};
+      for (const w of ["one", "two", "other"])
+        id[w] = ((await (await send("/api/gateway/connections", { kind: "custom", name: `${w}-${run}`, apiKey: "test-only", baseUrl: `http://127.0.0.1:${(up.address() as any).port}/${w}${run}/v1`, defaultModel: `${w}-model` })).json()) as any).connection.id;
+      mode = Object.fromEntries(Object.entries(how).map(([k, v]) => [k + run, v]));
+      const k = (await (await send("/api/gateway/keys", { name: run, connectionId: id.one })).json()) as any;
+      const saved = await send(`/api/gateway/keys/${k.key.id}`, { backupIds: [id.two] }, {}, "PATCH");
+      assert.deepEqual(((await saved.json()) as any).key.backupIds, [id.two]);
+      return { run, id, keyId: k.key.id, H: { authorization: `Bearer ${k.secret}`, "x-api-key": k.secret } };
+    };
+    const messages = [{ role: "user", content: "Write to ingrid@fjord.example" }];
+    for (const how of ["503", "429", "cut", "slow"])
+      for (const path of ["/v1/chat/completions", "/v1/messages"])
+        for (const stream of [false, true]) {
+          const { run, H } = await setup({ one: how });
+          const res = await send(path, { model: path.endsWith("messages") ? "claude-sonnet-5-5" : "one-model", max_tokens: 50, stream, messages }, H);
+          const text = await res.text();
+          assert.equal(res.status, 200, `${how} ${path} ${text}`);
+          assert.ok(text.includes("two-model") && text.includes("ingrid@fjord.example"), `${how} ${path} ${stream}: ${text}`);
+          assert.ok(![...got[`one${run}`], ...got[`two${run}`]].some((x) => x.includes("ingrid@fjord.example")), "both were sent stand-ins only");
+          assert.equal(got[`other${run}`], undefined, "a service that wasn't chosen gets nothing");
+          const log = ((await (await fetch(`${base}/api/gateway/traffic`)).json()) as any).calls[0];
+          assert.equal(log.connectionName, `two-${run}`);
+          assert.ok(log.switched.startsWith(`one-${run}: `), log.switched);
+          // the next request doesn't wait for it again
+          await (await send(path, { messages, max_tokens: 50 }, H)).text();
+          assert.equal(got[`one${run}`].length, 1);
+        }
+    // a wrong key or a refused request is shown, not hidden by another service
+    for (const how of ["401", "400"]) {
+      const { run, H } = await setup({ one: how });
+      const res = await send("/v1/chat/completions", { messages }, H);
+      assert.equal(res.status, Number(how));
+      assert.equal(got[`two${run}`], undefined);
+    }
+    // none answers: the last one's reason
+    const all = await setup({ one: "503", two: "429" });
+    const res = await send("/v1/chat/completions", { messages }, all.H);
+    assert.equal(res.status, 429);
+    // a removed backup is dropped, an unknown one refused
+    await fetch(`${base}/api/gateway/connections/${all.id.two}`, { method: "DELETE" });
+    assert.equal((await send("/v1/chat/completions", { messages }, all.H)).status, 502);
+    assert.equal((await send(`/api/gateway/keys/${all.keyId}`, { backupIds: ["con-none"] }, {}, "PATCH")).status, 400);
+  } finally {
+    if (before === undefined) delete process.env.SWAPARANG_SWITCH_AFTER_SECONDS;
+    else process.env.SWAPARANG_SWITCH_AFTER_SECONDS = before;
+    sv.closeAllConnections();
+    sv.close();
+    up.closeAllConnections();
+    up.close();
+  }
+});
+
+test("186. Workbooks with a table whose filters don't match its columns, or a date cell without a date, are read", async () => {
+  const ExcelJS = (await import("exceljs")).default;
+  // @ts-ignore comes with exceljs
+  const JSZip = (await import("jszip")).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Plan");
+  ws.addTable({ name: "T1", ref: "A1", headerRow: true, columns: [{ name: "Job Title", filterButton: true }, { name: "Cost", filterButton: true }], rows: [["Deputy Director", 100], ["Head of Estates", 200]] });
+  ws.getCell("D1").value = "Due";
+  ws.getCell("D2").value = { formula: 'IF(1=2,A1,"")', result: "" } as any;
+  ws.getCell("D2").numFmt = "dd/mm/yyyy";
+  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
+  const name = Object.keys(zip.files).find((f) => /tables\/table1\.xml$/.test(f))!;
+  zip.file(name, (await zip.file(name)!.async("string")).replace("</autoFilter>", '<filterColumn colId="2" hiddenButton="1"/><filterColumn colId="3" hiddenButton="1"/></autoFilter>'));
+  const sheet = Object.keys(zip.files).find((f) => /worksheets\/sheet1\.xml$/.test(f))!;
+  zip.file(sheet, (await zip.file(sheet)!.async("string")).replace(/<c r="D2"([^>]*)t="str"/, '<c r="D2"$1'));
+  const [table] = await ingestAnyInput(await zip.generateAsync({ type: "nodebuffer" }), "plan.xlsx");
+  assert.equal(table.rows[0]["Job Title"], "Deputy Director");
+  const out = await new SwaparangEngine(new SwaparangState({ salt: "plan" })).cloakTable(table);
+  assert.equal(out.cloakedRows[1]["Job Title"], "Head of Estates");
+});
+
+test("187. Indian names are found without a title or a label, in both scripts; festivals, places and sentences are not people", async () => {
+  const { detectPersonNames } = await import("../src/names.js");
+  const { detectHindiNames } = await import("../src/hindi.js");
+  const whole = (hits: Array<{ match: string }>) => hits.map((h) => h.match);
+  for (const name of ["Thoibi Haokip", "Satish Mahato", "Jahira Bibi", "Sanjukta Lakra", "Gyanendra Behera"]) {
+    assert.deepEqual(whole(detectPersonNames(`| 12 | ${name} | Ranchi |`)), [name]);
+    assert.ok(whole(detectPersonNames(`The file went to the office and ${name} signed it.`)).includes(name), name);
+  }
+  for (const text of ["Ganesh Chaturthi is in September.", "The Krishna River and the Lakshmi Building", "Seema Road", "Suman Textiles Limited"]) assert.deepEqual(detectPersonNames(text), [], text);
+  assert.deepEqual(whole(detectHindiNames("कल सुशीला माहतो ने फॉर्म भरा।")), ["सुशीला माहतो"]);
+  assert.deepEqual(detectHindiNames("कल बैंक में लंबी कतार थी और काम देर से हुआ।"), []);
 });

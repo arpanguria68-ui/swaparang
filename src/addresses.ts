@@ -59,7 +59,7 @@ const ANCHORS: Array<{ rx: RegExp; ok?: (m: RegExpExecArray, text: string) => bo
   // Spanish, Italian, Portuguese: Calle de Alcalá 142, Via Garibaldi 19, Rua das Flores, 85
   { rx: rx(`(?<![\\p{L}\\p{N}_])(?:Calle|C/|Avenida|Avda\\.?|Paseo|Plaza|Carrer|Via|Viale|Piazza|Corso|Rua|Travessa|Alameda|Largo)[ \\t]{1,3}(?!(?:Flight|Email|Bus|Train|Route|Phone|Web|Port|Line|Gate|Step|Page)\\b)(?:(?:de|del|della|dei|di|da|das|do|dos|la|las|los|el)[ \\t]{1,3}){0,2}\\p{Lu}[\\p{L}'’-]{1,24}(?:[ \\t]{1,3}(?:(?:de|del|da|do|di)[ \\t]{1,3})?\\p{Lu}[\\p{L}'’-]{1,24}){0,3},?[ \\t]{1,3}(?:n[.º°]?[ \\t]{0,3})?\\d{1,5}[A-Za-z]?(?![\\p{L}\\p{N}])`) },
   // Address: the rest of the line, when it reads like one
-  { rx: rx(`(?<=(?<![\\p{L}\\p{N}_])(?:(?:home|street|postal|mailing|billing|shipping|delivery|permanent|current|residential)[ _]address|address|residence)"?[ \\t]{0,3}[:=][ \\t]{0,3}"?)[^\\s"'\`<>(){}\\[\\]=;|][^"\`<>(){}\\[\\]=;|\\r\\n\\t]{6,120}`, "giu"), ok: (m) => readsLikeAddress(m[0]) }
+  { rx: rx(`(?<=(?<![\\p{L}\\p{N}_])(?:(?:home|street|postal|mailing|billing|shipping|delivery|permanent|current|residential)[ _]address|address|residence)"?[ \\t]{0,3}[:=][ \\t]{0,3}"?)[^\\s"'\`<>(){}\\[\\]=;|][^"\`<>(){}\\[\\]=;|\\r\\n\\t]{6,120}(?![\\p{L}\\p{N}])`, "giu"), ok: (m) => readsLikeAddress(m[0]) }
 ];
 
 /** "In 2024 Wall Street fell", "the top 5 High Street banks" */
@@ -77,6 +77,8 @@ function endsLikeAddress(m: RegExpExecArray, text: string): boolean {
 /** A labelled line: some words, a number, no web address, e-mail or code */
 function readsLikeAddress(v: string): boolean {
   if (/@|:\/\/|\b0x|\d+\.\d+\.\d+\.\d+|[0-9a-f]{2}:[0-9a-f]{2}:|\$|\+\+|::|\w\.\w{2,}/i.test(v)) return false;
+  // a sentence about addresses, not one: "Address: the licensee shall notify …"
+  if (/\b(?:shall|will|must|is|are|may|has|have|been|which|any|such|if|when)\b/.test(v)) return false;
   const words = v.match(/(?<![\p{L}\p{N}])\p{Lu}\p{L}{2,}/gu) ?? [];
   return /\d/.test(v) && words.length >= 2;
 }

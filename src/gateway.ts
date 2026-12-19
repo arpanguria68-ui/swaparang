@@ -19,6 +19,7 @@ import { applyModelGuards, guardRequestPaced, guardResponse, type GuardReport, t
 import type { InjectionClassifier } from "./guard-model.js";
 import type { TextModelSeeder } from "./text-model.js";
 import { resolveLlmBaseUrl } from "./providers.js";
+import { firstToAnswer } from "./failover.js";
 import { matchModel, postWithModel, upstreamModels } from "./model-names.js";
 import { mapJsonStrings, mapJsonStringsAsync } from "./path-names.js";
 import { tableRowLimit } from "./text-tables.js";
@@ -268,8 +269,8 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
 }
 
 /** Render a cloaked sheet as CSV text the model can read */
-function renderTable(filename: string, sheetName: string, headers: string[], shown: Array<Record<string, unknown>>, total: number): string {
-  let csv = serializeToCsv(headers, shown as never);
+function renderTable(filename: string, sheetName: string, headers: string[], shown: Array<Record<string, unknown>>, total: number, state: SwaparangState): string {
+  let csv = serializeToCsv(headers, shown as never, (v) => /[",\r\n]/.test(state.vault.getByFake(v)?.real ?? ""));
   let note = shown.length < total ? ` (first ${shown.length} of ${total} rows)` : ` (${total} rows)`;
   if (csv.length > FILE_CHAR_CAP) {
     csv = csv.slice(0, FILE_CHAR_CAP);
@@ -370,7 +371,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     });
   }
 
-  const authenticate = (req: Request): { key: InternalKey; conn: Connection } => {
+  const authenticate = (req: Request): { key: InternalKey; conn: Connection; route: Connection[] } => {
     const ip = req.ip ?? req.socket.remoteAddress ?? "?";
     const auth = String(req.headers.authorization ?? "");
     const presented = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : String(req.headers["x-api-key"] ?? "").trim();
@@ -403,7 +404,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     store.touchKey(key);
     const ctx = callContext(req);
     if (ctx) Object.assign(ctx, { keyId: key.id, keyName: key.name, owner: key.owner, connectionId: conn.id, connectionName: conn.name });
-    return { key, conn };
+    return { key, conn, route: store.routeOf(key) };
   };
 
   const upstream = (conn: Connection) => {
@@ -471,7 +472,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
   const chat = async (req: Request, res: Response) => {
     const started = Date.now();
     try {
-      const { key, conn } = authenticate(req);
+      const { key, conn: first, route } = authenticate(req);
       const body = (req.body ?? {}) as Record<string, unknown>;
       const messages = body.messages as ChatMessage[];
       if (!Array.isArray(messages) || messages.length === 0) throw new GatewayError(400, "messages must be a non-empty array.");
@@ -628,16 +629,17 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
         const totals = columnTotals(out.sheetName, out.columns, out.cloakedRows);
         // a sum is in no cell: without this the reply check could take a long one for a made-up phone number
         for (const m of totals.matchAll(/\b(?:sum|average) (-?[\d.]+)/g)) for (const v of knownValues(m[1])) known.add(v);
-        f.set(renderTable(name, out.sheetName, out.columns.map((c) => c.name), out.cloakedRows.slice(0, out.shownRows), f.table.rows.length) + totals);
+        f.set(renderTable(name, out.sheetName, out.columns.map((c) => c.name), out.cloakedRows.slice(0, out.shownRows), f.table.rows.length, state) + totals);
       }
 
       leave();
       // 4. Forward with the real key
-      const { base, headers } = upstream(conn);
       const requested = typeof body.model === "string" ? body.model.trim() : "";
-      const model = !requested || requested === "default" ? conn.defaultModel || "local-model" : requested;
+      // a model asked for by name is the first service's: a backup answers with its own
+      const modelOf = (c: Connection) => (c !== first || !requested || requested === "default" ? c.defaultModel || "local-model" : requested);
+      let model = modelOf(first);
       // the gateway's system prompt goes in after cloaking: never checked, cloaked or traced as the person's text
-      const outBody: Record<string, unknown> = { ...body, model, messages: withSystemNote(messages, systemNote) };
+      const outBody: Record<string, unknown> = { ...body, messages: withSystemNote(messages, systemNote) };
       delete outBody.user; // often an email address
       const stream = body.stream === true;
       const call = callContext(req);
@@ -655,13 +657,19 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       const timeout = setTimeout(() => abort.abort(), 10 * 60_000);
       let up: globalThis.Response;
       let hint: string | undefined;
+      let conn = first;
       try {
-        const r = await postWithModel(conn.id, `${base}/chat/completions`, base, headers, outBody, abort.signal);
-        ({ up, hint } = r);
-        if (call) call.model = r.model;
+        const r = await firstToAnswer(route, abort.signal, call, (c, signal) => {
+          const { base, headers } = upstream(c);
+          return postWithModel(c.id, `${base}/chat/completions`, base, headers, { ...outBody, model: modelOf(c) }, signal);
+        });
+        conn = r.conn;
+        model = modelOf(conn);
+        ({ up, hint } = r.reply);
+        if (call) call.model = r.reply.model;
       } catch (err) {
         clearTimeout(timeout);
-        throw new GatewayError(502, `Couldn't reach ${conn.name}: ${(err as Error).message}`, "upstream_error");
+        throw new GatewayError(502, `Couldn't reach ${(err as { connectionName?: string }).connectionName ?? first.name}: ${(err as Error).message}`, "upstream_error");
       }
       if (call) call.providerDoneAt = Date.now();
       if (!up.ok) {

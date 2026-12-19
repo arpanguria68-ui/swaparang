@@ -73,6 +73,7 @@ interface PatternSpec {
   real?: (m: string) => boolean;
   /** required keyword just before the match (see identifiers.ts) */
   context?: RegExp;
+  near?: RegExp;
   /**
    * For "local part @ domain" patterns: what must follow an "@" (sticky). The scan then goes from one "@"
    * to the next. Trying every letter of a long run that holds no address took seconds.
@@ -247,7 +248,7 @@ const PATTERNS: PatternSpec[] = [
     regex: /\b[1-9]\d{5}\b/g,
     baseConfidence: 0.55
   },
-  ...IDENTIFIER_PATTERNS.map((p) => ({ concept: p.concept, regex: p.regex, baseConfidence: p.confidence, validator: p.validator, context: p.context, group: p.group, profiles: p.profiles }))
+  ...IDENTIFIER_PATTERNS.map((p) => ({ concept: p.concept, regex: p.regex, baseConfidence: p.confidence, validator: p.validator, context: p.context, near: p.near, group: p.group, profiles: p.profiles }))
 ];
 
 const CONTEXT_WINDOW = 48;
@@ -367,6 +368,7 @@ export function detectRegexHits(source: string): RegexHit[] {
       if (spec.context) {
         const at = groupIdx ? groupIdx[0] : m.index;
         if (!spec.context.test(englishLabels(text.slice(Math.max(0, at - CONTEXT_WINDOW), at)))) continue;
+        if (spec.near && !spec.near.test(text.slice(Math.max(0, at - 300), at + 300))) continue;
       }
       // a loopback address (localhost, 127.x) is the same on every machine: nothing to hide
       if ((spec.concept === "Url" || spec.concept === "IpAddress") && LOOPBACK.test(matched)) continue;

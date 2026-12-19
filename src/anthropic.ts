@@ -19,6 +19,7 @@ import { withAnthropicSystemNote } from "./system-note.js";
 import { applyModelGuards, guardRequest, guardResponse, type GuardRule } from "./guardrails.js";
 import type { InjectionClassifier } from "./guard-model.js";
 import type { TextModelSeeder } from "./text-model.js";
+import { firstToAnswer } from "./failover.js";
 import { postWithModel } from "./model-names.js";
 import { keepThoughts, postFitted, replyText, withThoughts } from "./model-fit.js";
 import { fetchUpstream } from "./upstream-fetch.js";
@@ -47,7 +48,7 @@ export interface MessagesError extends Error {
 }
 
 export interface AnthropicCtx {
-  authenticate: (req: Request) => { key: InternalKey; conn: Connection };
+  authenticate: (req: Request) => { key: InternalKey; conn: Connection; route: Connection[] };
   /** fair share of the checks per person (owner-gate.ts) */
   ownerGate?: import("./owner-gate.js").OwnerGate;
   report: (key: InternalKey, req: Request, info: { keyId: string; owner: string; replaced: number; blocked?: string; ms: number; stream: boolean }) => void;
@@ -495,7 +496,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
     try {
       const auth = ctx.authenticate(req);
       key = auth.key;
-      const conn = auth.conn;
+      let conn = auth.conn;
       const state = ctx.vaultFor(key.owner);
       const stream = req.body.stream === true;
       // an agent stuck on one failing command: end the turn here, without calling the AI service
@@ -530,8 +531,10 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         ctx.report(key, req, { keyId: key.id, owner: key.owner, replaced: 0, blocked: prep.blocked, ms: Date.now() - started, stream });
         throw makeError(422, prep.blocked, "invalid_request_error", "guardrail_blocked");
       }
-      const native = conn.kind === "anthropic";
-      const model = modelFor(req, conn, native);
+      // a model asked for by name is the first service's: a backup answers with its own
+      const modelOf = (c: Connection) => (c === auth.conn ? modelFor(req, c, c.kind === "anthropic") : c.defaultModel || "local-model");
+      let native = conn.kind === "anthropic";
+      let model = modelOf(conn);
       const rec = callContext(req);
       if (rec) {
         rec.model = model;
@@ -569,33 +572,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         if (!res.writableFinished) abort.abort();
       });
       const timeout = setTimeout(() => abort.abort(), 10 * 60_000);
-      const where = `${key.owner}\n${conn.id}`;
-      const call = async (base: string, path: string, headers: Record<string, string>, body: Record<string, unknown>) => {
-        let up: globalThis.Response;
-        let hint: string | undefined;
-        try {
-          const post = (b: Record<string, unknown>) => postWithModel(conn.id, base + path, base, headers, b, abort.signal);
-          const r = native ? await post(body) : await postFitted(`${conn.id}\n${model}`, body, post);
-          ({ up, hint } = r);
-          if (rec) rec.model = r.model;
-        } catch (err) {
-          clearTimeout(timeout);
-          throw makeError(502, `Couldn't reach ${conn.name}: ${(err as Error).message}`, "api_error");
-        }
-        if (!up.ok) {
-          clearTimeout(timeout);
-          const txt = await up.text().catch(() => "");
-          let msg = txt.slice(0, 500);
-          try {
-            const j = JSON.parse(txt) as { error?: { message?: string } | string };
-            msg = typeof j.error === "string" ? j.error : j.error?.message ?? msg;
-          } catch {
-            // not JSON
-          }
-          throw makeError(up.status >= 500 ? 502 : up.status, `${conn.name}: ${hint ? `${hint} (${msg.trim()})` : msg}`, "api_error");
-        }
-        return up;
-      };
+      const whereOf = (c: Connection) => `${key!.owner}\n${c.id}`;
       const providerDone = () => {
         if (rec) rec.providerDoneAt = Date.now();
       };
@@ -603,15 +580,41 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
       res.setHeader("x-swaparang-values-replaced", String(prep.replaced));
 
       res.setHeader("x-cloak-values-replaced", String(prep.replaced)); // the old name, for apps that read it
-      let up: globalThis.Response;
       // the gateway's system prompt goes in after cloaking: never checked, cloaked or traced as the person's text
       const fwd = withAnthropicSystemNote(req.body, ctx.systemNote);
-      if (native) {
-        const { base, headers } = nativeHeaders(req, conn);
-        up = await call(base, "/messages", headers, { ...fwd, model });
-      } else {
-        const { base, headers } = ctx.upstream(conn);
-        up = await call(base, "/chat/completions", headers, withThoughts(where, toChatCompletions(fwd, model)));
+      let up: globalThis.Response;
+      let hint: string | undefined;
+      try {
+        const r = await firstToAnswer(auth.route, abort.signal, rec, (c, signal) => {
+          if (c.kind === "anthropic") {
+            const { base, headers } = nativeHeaders(req, c);
+            return postWithModel(c.id, `${base}/messages`, base, headers, { ...fwd, model: modelOf(c) }, signal);
+          }
+          const { base, headers } = ctx.upstream(c);
+          const post = (b: Record<string, unknown>) => postWithModel(c.id, `${base}/chat/completions`, base, headers, b, signal);
+          return postFitted(`${c.id}\n${modelOf(c)}`, withThoughts(whereOf(c), toChatCompletions(fwd, modelOf(c))), post);
+        });
+        conn = r.conn;
+        native = conn.kind === "anthropic";
+        model = modelOf(conn);
+        ({ up, hint } = r.reply);
+        if (rec) rec.model = r.reply.model;
+      } catch (err) {
+        clearTimeout(timeout);
+        throw makeError(502, `Couldn't reach ${(err as { connectionName?: string }).connectionName ?? conn.name}: ${(err as Error).message}`, "api_error");
+      }
+      const where = whereOf(conn);
+      if (!up.ok) {
+        clearTimeout(timeout);
+        const txt = await up.text().catch(() => "");
+        let msg = txt.slice(0, 500);
+        try {
+          const j = JSON.parse(txt) as { error?: { message?: string } | string };
+          msg = typeof j.error === "string" ? j.error : j.error?.message ?? msg;
+        } catch {
+          // not JSON
+        }
+        throw makeError(up.status >= 500 ? 502 : up.status, `${conn.name}: ${hint ? `${hint} (${msg.trim()})` : msg}`, "api_error");
       }
 
       // ---------- non-streamed

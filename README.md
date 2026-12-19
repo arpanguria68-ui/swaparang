@@ -689,6 +689,7 @@ From a laptop with Node 20+ and this repository: `SWAPARANG_CHECK_KEY=swp_... no
 - Every chat request and every MCP tool call counts against the key's **monthly quota**, plus its per-minute rate limit.
 - Usage is recorded per month: calls, personal values protected and bytes received.
 - Keys that non-admin users create get at most `SWAPARANG_DEFAULT_MONTHLY_QUOTA` (default 1,000). Admins choose any quota when they create a key, or change it later with the **Quota** button on the Gateway card.
+- **Backups:** press **Change** beside a key to choose up to three backup connections, in order. When a service is down, over its limit or takes more than `SWAPARANG_SWITCH_AFTER_SECONDS` (default 45) to start answering, the same masked request goes to the next one, which uses its own model. Requests never go to a connection that isn't chosen there, a refused request or wrong API key is reported instead of switched, and an answer that has started is never joined to another. The call log shows which service answered.
 - A key that runs out gets HTTP 429 (`insufficient_quota`) until the 1st of the next month.
 - `data/vault/mcp-audit.jsonl` keeps a value-free line per MCP call.
 
@@ -809,5 +810,7 @@ Source: https://github.com/arpanguria68-ui/swaparang
 
 
 Swaparang is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3 ([LICENSE](LICENSE)). If you run a modified version as a network service, the AGPL requires you to offer its source to your users: set `SWAPARANG_SOURCE_URL` to your repository and the app links to it ("Source code", `/source`).
+
+The words of Indian names in [src/indian-names.ts](src/indian-names.ts) come from [Nemotron-Personas-India](https://huggingface.co/datasets/nvidia/Nemotron-Personas-India) (invented people) by NVIDIA Corporation, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); how they were chosen is described in the file.
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.

@@ -45,6 +45,8 @@ export interface IdentifierPattern {
   validator?: (m: string) => boolean;
   /** required keyword in the ~48 characters before the match (for shapes that are not distinctive alone) */
   context?: RegExp;
+  /** also needed within 300 characters on either side: "expired on 3 January 1985" is a lease as well as a patient */
+  near?: RegExp;
   /** capture group holding the value; the regex then needs the `d` flag */
   group?: number;
   /** only active while one of these compliance profiles is on */
@@ -414,7 +416,9 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "US_ROUTING", regex: /\b\d{9}\b/g, confidence: 0.96, validator: abaOk, context: kw("routing|aba|rtn|transit") },
   { concept: "Phone", regex: /(?:\+1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[.-])\d{3}[.-]\d{4}\b/g, confidence: 0.9 },
   { concept: "Phone", regex: /\+(?!91)[1-9]\d{0,2}(?:[\s.-]?\(?\d{1,5}\)?){2,6}(?!\d)/g, confidence: 0.9, validator: (m) => { const n = D(m).length; return n >= 8 && n <= 15; } },
-  { concept: "Phone", regex: /(?<![\w+])\+?\d[\d\s().-]{6,18}\d\b/g, confidence: 0.95, context: kw("fax|tel|phone|mobile|cell"), validator: (m) => { const n = D(m).length; return n >= 7 && n <= 15; } },
+  { concept: "Phone", regex: /(?<![\w+])\+?\d[\d\s().-]{6,18}\d\b/g, confidence: 0.95, context: kw("fax|tel|tele|telephone|landline|phone|mobile|cell"), validator: (m) => { const n = D(m).length; return n >= 7 && n <= 15; } },
+  // a landline with its area code, as written in India, the UK and most of Europe: 011-23456789, 0120 4567890, (020) 7946 0018
+  { concept: "Phone", regex: /(?<![\w.,/+-])\(?0(?:\d{2}\)?[ -]\d{4}[ -]?\d{4}|\d{3}\)?[ -]\d{3}[ -]?\d{4}|\d{4}\)?[ -]\d{6})(?![\w-]|[.,/]\d)/g, confidence: 0.9 },
   { concept: "Postcode", regex: /\b\d{5}-\d{4}\b/g, confidence: 0.82 },
   { concept: "Postcode", regex: /\b\d{5}\b/g, confidence: 0.8, context: /(?:\b[Zz][Ii][Pp](?:\s*[Cc]ode)?\W{0,4}|[A-Za-z.],\s*(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\s+)$/ },
   // HIPAA identifiers that need a keyword
@@ -439,7 +443,7 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "CardSecurityCode", regex: /\b\d{3,4}\b/g, confidence: 0.97, context: kw("cvv2?|cvc2?|security code|card code") },
   { concept: "CardExpiry", regex: /\b(?:0[1-9]|1[0-2])\s?\/\s?(?:\d{2}|20\d{2})\b/g, confidence: 0.95, context: /(?:exp(?:iry|iration|ires)?|valid\s*(?:thru|through|until))\W{0,8}(?:date\W{0,3})?$/i },
   { concept: "DateOfBirth", regex: new RegExp(DATE_RX, "gi"), confidence: 0.97, context: /(?:\bdob|d\.o\.b\.?|date of birth|birth\s*date|born(?:\s+on)?|geb\.?|geboren)\W{0,6}$/i },
-  { concept: "ClinicalDate", regex: new RegExp(DATE_RX, "gi"), confidence: 0.96, context: /(?:admi(?:tted|ssion|t)(?:\s*date)?(?:\s+on)?|discharged?(?:\s*date)?(?:\s+on)?|date of (?:service|death|visit)|\bdos|deceased(?:\s+on)?|died(?:\s+on)?|expired(?:\s+on)?|seen(?:\s+on)?|visit(?:ed)?(?:\s+on)?)\W{0,6}$/i },
+  { concept: "ClinicalDate", regex: new RegExp(DATE_RX, "gi"), confidence: 0.96, context: /(?:admi(?:tted|ssion|t)(?:\s*date)?(?:\s+on)?|discharged?(?:\s*date)?(?:\s+on)?|date of (?:service|death|visit)|\bdos|deceased(?:\s+on)?|died(?:\s+on)?|expired(?:\s+on)?|seen(?:\s+on)?|visit(?:ed)?(?:\s+on)?)\W{0,6}$/i, near: /\b(?:patients?|hospitals?|clinics?|clinical|doctors?|diagnos\w+|medical|wards?|OPD|IPD|surgery|surgical|symptoms?|treated|treatment|nurses?|MRN|UHID|DOB|health)\b/i },
   // HIPAA Safe Harbor profile: every full date in free text is generalised to the year
   { concept: "ClinicalDate", regex: new RegExp(DATE_RX, "gi"), confidence: 0.6, profiles: ["HIPAA"] },
   { concept: "AgeOver89", regex: /\b((?:9\d|1[0-2]\d))(?=[\s-]*(?:years?|yrs?|y\/?o)\b)/dgi, group: 1, confidence: 0.95 },

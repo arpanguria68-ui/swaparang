@@ -3,7 +3,7 @@ import { casedNames, wordContinues } from "./escapes.js";
 import { pathParts } from "./path-names.js";
 import { escapeRegExp, unredactReply, type Vault as OpenMasqVault } from "@openmasq/redact";
 import { SwaparangState, hmacKey, NAME_PART, stripDigitsPunct } from "./cache.js";
-import { computeSourceDigest, ENCODER_VERSION, verifyPayloadIntegrity } from "./encoder.js";
+import { BARE_YEAR, computeSourceDigest, ENCODER_VERSION, verifyPayloadIntegrity } from "./encoder.js";
 import { hasHindi, insideHindiWord, isHindiCommon } from "./hindi.js";
 import { isNameStopword } from "./names.js";
 import { detectRegexHits } from "./regex.js";
@@ -67,7 +67,7 @@ function fakeNameParts(state: SwaparangState): Map<string, string> {
  * that has grown over many chats holds many fake names sharing a first name, so a lone "Nikhil" is
  * ambiguous across the vault but not within the conversation that the reply answers.
  */
-type Scoped = { vault: object; size: number; map: Map<string, string>; /** also whole names and places, in small letters */ cased: Map<string, string> };
+type Scoped = { vault: object; size: number; map: Map<string, string>; /** words of the request that are nobody's stand-in, though one has the same word */ own: Set<string>; /** also whole names and places, in small letters */ cased: Map<string, string> };
 const scopedPartsCache = new Map<string, Scoped>();
 const WORDS_ONLY = /^\p{L}[\p{L}\p{M}\s.'’-]{2,}$/u;
 function contextNameParts(state: SwaparangState, context: string): Scoped {
@@ -76,22 +76,36 @@ function contextNameParts(state: SwaparangState, context: string): Scoped {
   if (hit && hit.vault === state.vault && hit.size === size) return hit;
   const recs = state.vault.findCandidateFakesForText(context).filter((r) => r.fake && context.includes(r.fake));
   const map = namePartMap(recs);
+  const own = wordsBeside(context, recs);
+  for (const w of own) map.delete(w);
   const cased = new Map(map);
   for (const r of recs) {
     if (r.handling === "replace" && r.concept !== NAME_PART && WORDS_ONLY.test(r.fake) && WORDS_ONLY.test(r.real) && !state.vault.isKnownReal(r.fake)) cased.set(r.fake.toLowerCase(), r.real);
   }
-  const made: Scoped = { vault: state.vault, size, map, cased };
+  const made: Scoped = { vault: state.vault, size, map, own, cased };
   scopedPartsCache.delete(context);
   scopedPartsCache.set(context, made);
   if (scopedPartsCache.size > 32) scopedPartsCache.delete(scopedPartsCache.keys().next().value!);
   return made;
 }
 
+/**
+ * The words of a request that stand outside every stand-in in it. A real "Sneha" the detectors left in the text is
+ * Sneha: not the person whose stand-in is "Sneha Dutta".
+ */
+function wordsBeside(context: string, recs: VaultRecordLike[]): Set<string> {
+  const taken = new Uint8Array(context.length);
+  for (const r of recs) for (let at = context.indexOf(r.fake); at >= 0; at = context.indexOf(r.fake, at + r.fake.length)) taken.fill(1, at, at + r.fake.length);
+  const out = new Set<string>();
+  for (const m of context.matchAll(/(?<![A-Za-z0-9_])(?:[A-Z][a-z]{2,}|(?:19|20)\d\d)(?![A-Za-z0-9_])/g)) if (!taken[m.index]) out.add(m[0].toLowerCase());
+  return out;
+}
+
 function namePartMap(records: Iterable<VaultRecordLike>): Map<string, string> {
   const found = new Map<string, Set<string>>();
   const realParts = new Set<string>();
   for (const rec of records) {
-    if (rec.concept !== "PersonName" || rec.handling !== "replace") continue;
+    if (rec.concept !== "PersonName" || rec.handling !== "replace" || rec.real.includes(",")) continue;
     const fw = rec.fake.trim().split(/\s+/);
     const rw = rec.real.trim().split(/\s+/);
     for (const w of rw) realParts.add(w.toLowerCase());
@@ -170,7 +184,8 @@ export function decodeText(
   let restoredCount = 0;
 
   // 1. Single-pass exact longest-first replacement from our Vault (prevents double-decoding)
-  const records = state.vault.findCandidateFakesForText(out);
+  //    (not a lone year: one saved before years were left alone would change every such year)
+  const records = state.vault.findCandidateFakesForText(out).filter((r) => !BARE_YEAR.test(r.fake));
   const decClaimed: Array<{ start: number; end: number; real: string }> = [];
   const taken = new Uint8Array(records.length ? out.length : 0); // characters already claimed
   const overlapsDec = (s: number, e: number) => taken.subarray(s, e).includes(1);
@@ -218,6 +233,7 @@ export function decodeText(
   const scoped = inContext?.map;
   if (parts.size > 0 || scoped?.size) {
     out = out.replace(/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]|\[[\d;]{0,12}m))[A-Z][a-z]{2,}(?![A-Za-z0-9_])|[\u0900-\u0963\u0970-\u097F]{3,}/g, (w) => {
+      if (inContext?.own.has(w.toLowerCase())) return w;
       const real = parts.get(w.toLowerCase()) ?? scoped?.get(w.toLowerCase());
       if (!real) return w;
       restoredCount++;
@@ -237,12 +253,15 @@ export function decodeText(
   if (records.length > 0) {
     // it tries every value at every letter, so a long reply goes in sections, each with the values it may hold
     const sections = replySections(out);
+    // it restores a part of a date too ("1992"): only where that date was in the request, and the year nowhere else in it
+    const partsMeanIt = (rec: VaultRecordLike) =>
+      rec.concept !== "DOB" || !opts?.context || (opts.context.includes(rec.fake) && !(rec.fake.match(/(?:19|20)\d\d/g) ?? []).some((y) => inContext?.own.has(y)));
     try {
       const unredacted = sections
         .map((s) => {
           const omVault: OpenMasqVault = {};
           const may = mayStandIn(s);
-          for (const rec of sections.length > 1 ? state.vault.findCandidateFakesForText(s) : records) if (rec.concept !== NAME_PART && !hasHindi(rec.fake) && may(rec.fake)) omVault[rec.fake] = rec.real;
+          for (const rec of sections.length > 1 ? state.vault.findCandidateFakesForText(s) : records) if (rec.concept !== NAME_PART && !BARE_YEAR.test(rec.fake) && !hasHindi(rec.fake) && may(rec.fake) && partsMeanIt(rec)) omVault[rec.fake] = rec.real;
           return unredactReply(s, omVault);
         })
         .join("");
