@@ -9,6 +9,7 @@
  * Signatures are not detected. A key still has to allow images; with OCR set up those images are
  * cloaked instead of passed through unchanged.
  */
+import { withoutDetails } from "./image-details.js";
 import crypto from "node:crypto";
 import type { SwaparangState } from "./cache.js";
 import { encodeText } from "./encoder.js";
@@ -355,10 +356,13 @@ export async function cloakImage(image: Buffer, state: SwaparangState, ocr: OcrC
   const document = opts.documents ? await opts.documents(documentText(lines)) : undefined;
   if (document?.action === "block") throw new DocumentBlockedError(document);
   const textOnly = document?.action === "text";
+  // nothing to hide in the picture, but its file can say where it was taken and by whom; one of another
+  // kind is drawn anew, which leaves that out as well
+  const bare = async () => withoutDetails(image)?.data ?? ocr.render(image, [], read.turn ?? 0);
   const faces: ImageEdit[] = (read.faces ?? []).map((box) => ({ box, text: null, face: true }));
   if (!lines.length) {
     const hide = faces.length > 0 && !textOnly;
-    return { image: hide ? await ocr.render(image, faces, read.turn ?? 0) : image, replaced: hide ? faces.length : 0, text: "", cached, document, textOnly };
+    return { image: hide ? await ocr.render(image, faces, read.turn ?? 0) : textOnly ? image : await bare(), replaced: hide ? faces.length : 0, text: "", cached, document, textOnly };
   }
   // the text model sees the whole image's text at once (names without a cue, kinds from context)
   if (textModel) await textModel([{ text: lines.map((l) => l.text).join("\n"), typed: true }], state);
@@ -387,10 +391,12 @@ export async function cloakImage(image: Buffer, state: SwaparangState, ocr: OcrC
   }
   if (textOnly) return { image, replaced: edits.length, text: out.join("\n"), cached, document, textOnly };
   edits.push(...faces);
-  if (!edits.length) return { image, replaced: 0, text: out.join("\n"), cached, document };
+  if (!edits.length) return { image: await bare(), replaced: 0, text: out.join("\n"), cached, document };
   return { image: await ocr.render(image, edits, read.turn ?? 0), replaced: edits.length, text: out.join("\n"), cached, document };
 }
 
+/** Told to the sender when a picture is of a kind whose hidden details can't be taken out */
+export const UNREADABLE_IMAGE = "This image can't be read, so it may hold personal details and wasn't sent. Attach it as a PNG, JPEG, WebP or GIF.";
 /** Told to the sender when a picture, sound or video can't be opened here, so it isn't sent, whatever the key allows */
 export const UNCHECKABLE_IMAGE = "This image is a link or a file ID, so it can't be checked for personal data and wasn't sent. Attach the image itself (PNG or JPEG).";
 export const UNCHECKABLE_DOCUMENT = "Only a PDF or Word document attached as a file, or plain text, can be checked for personal data. A document sent as a link or a file ID wasn't sent.";

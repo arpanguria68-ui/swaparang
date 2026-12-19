@@ -4105,11 +4105,12 @@ test("74. Images: OCR'd personal values get their stand-ins painted over, consis
   assert.ok(typed.cloaked.includes(fakeName) && r.text.includes(fakeName));
   assert.equal(rendered.find((e) => e.box[1] < 60 && e.box[1] > 30)?.text, fakeName);
 
-  // nothing personal: the image goes unchanged, no render call
+  // nothing personal: the picture goes as it is, no render call; one of an unknown kind is drawn anew
   rendered = [];
-  const plain = await cloakImage(Buffer.from("ORIGINAL"), state, { ...ocr, read: async () => ({ width: 1, height: 1, lines: [lines[0]] }) });
-  assert.equal(plain.image.toString(), "ORIGINAL");
+  const plain = await cloakImage(tinyPng(), state, { ...ocr, read: async () => ({ width: 1, height: 1, lines: [lines[0]] }) });
+  assert.deepEqual(plain.image, tinyPng());
   assert.equal(rendered.length, 0);
+  assert.equal((await cloakImage(Buffer.from("ORIGINAL"), state, { ...ocr, read: async () => ({ width: 1, height: 1, lines: [lines[0]] }) })).image.toString(), "PAINTED");
   // OCR down: an error, never the unchecked image
   await assert.rejects(cloakImage(Buffer.from("x"), state, { ...ocr, read: async () => { throw new Error("connect ECONNREFUSED"); } }), /ECONNREFUSED/);
 });
@@ -6797,12 +6798,11 @@ test("126. Faces in a picture are covered, also without any text; an older OCR s
   const run = async (lines: { text: string; box: [number, number, number, number] }[], faces?: (typeof face)[], documents?: Parameters<typeof cloakImage>[4]) => {
     let drawn: Edit[] = [];
     const ocr = cachedOcr({ read: async () => ({ width: 300, height: 200, lines, faces, turn: 90 }), render: async (_i, e) => { drawn = e as Edit[]; return Buffer.from("P"); } });
-    const r = await cloakImage(Buffer.from("I"), new SwaparangState({ salt: "face" }), ocr, undefined, documents);
+    const r = await cloakImage(tinyPng(), new SwaparangState({ salt: "face" }), ocr, undefined, documents);
     return { r, drawn };
   };
   const photo = await run([], [face]);
   assert.deepEqual(photo.drawn, [{ box: face, text: null, face: true }]);
-  // the gateway sends the repainted picture only when something was replaced
   assert.ok(photo.r.replaced === 1 && photo.r.image.toString() === "P");
 
   const line = (text: string) => [{ text, box: [0, 100, 200, 120] as [number, number, number, number] }];
@@ -6812,7 +6812,7 @@ test("126. Faces in a picture are covered, also without any text; an older OCR s
 
   for (const faces of [undefined, []]) {
     const none = await run([], faces);
-    assert.ok(none.r.replaced === 0 && none.r.image.toString() === "I");
+    assert.ok(none.r.replaced === 0 && none.r.image.equals(tinyPng()));
   }
   // nothing of the picture is sent when the policy says text only
   const { DEFAULT_DOC_POLICY, documentGate } = await import("../src/documents.js");
@@ -8269,9 +8269,17 @@ test("157. What can't be checked is not sent: image links, file IDs, audio and v
     assert.equal((await post("/v1/messages", { max_tokens: 10, messages: [{ role: "user", content: [{ type: "document", source: { type: "file", file_id: "file-1" } }] }] }, keys.anthropicfalse)).status, 400);
     assert.equal(got.length, 0, "nothing reached the AI");
     // an attached image still goes on a key that allows it, and the words of other parts are checked
-    const ok = await post("/v1/chat/completions", { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }] }, { role: "assistant", content: [{ type: "output_text", text: "Mail asha.nair@corp-mail.in" }, { type: "refusal", refusal: "Not for +91 9845012345" }] }, { role: "user", content: "Go on" }] }, keys.customtrue);
+    const ok = await post("/v1/chat/completions", { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: `data:image/png;base64,${tinyPng("SECRET place").toString("base64")}` } }] }, { role: "assistant", content: [{ type: "output_text", text: "Mail asha.nair@corp-mail.in" }, { type: "refusal", refusal: "Not for +91 9845012345" }] }, { role: "user", content: "Go on" }] }, keys.customtrue);
     assert.equal(ok.status, 200);
-    assert.ok(got[0].includes("base64,AAAA") && !/asha\.nair|9845012345/.test(got[0]));
+    const bare = tinyPng().toString("base64");
+    assert.ok(got[0].includes(`base64,${bare}"`) && !/asha\.nair|9845012345/.test(got[0]));
+    // without what its file says about it, in both APIs; one that can't be read doesn't go
+    const photo = (data: string) => post("/v1/messages", { max_tokens: 10, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data } }] }] }, keys.anthropictrue);
+    assert.equal((await photo(tinyPng("SECRET place").toString("base64"))).status, 200);
+    assert.deepEqual(JSON.parse(got[1]).messages[0].content[0].source, { type: "base64", media_type: "image/png", data: bare });
+    assert.equal((await photo("AAAA")).status, 400);
+    assert.equal((await post("/v1/chat/completions", { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/heic;base64,AAAA" } }] }] }, keys.customtrue)).status, 400);
+    assert.equal(got.length, 2);
   } finally {
     server.close();
     upstream.close();
@@ -9543,4 +9551,56 @@ test("187. Indian names are found without a title or a label, in both scripts; f
   for (const text of ["Ganesh Chaturthi is in September.", "The Krishna River and the Lakshmi Building", "Seema Road", "Suman Textiles Limited"]) assert.deepEqual(detectPersonNames(text), [], text);
   assert.deepEqual(whole(detectHindiNames("कल सुशीला माहतो ने फॉर्म भरा।")), ["सुशीला माहतो"]);
   assert.deepEqual(detectHindiNames("कल बैंक में लंबी कतार थी और काम देर से हुआ।"), []);
+});
+
+/** One white pixel, with a note in the file when asked */
+function tinyPng(note = ""): Buffer {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==", "base64");
+  if (!note) return png;
+  const chunk = Buffer.alloc(12 + note.length);
+  chunk.writeUInt32BE(note.length);
+  chunk.write(`tEXt${note}`, 4, "latin1");
+  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33), Buffer.from(note)]);
+}
+
+test("188. A picture goes without what its file says about it: place, author, preview, anything behind its end; its turn and colours stay", async () => {
+  const { withoutDetails } = await import("../src/image-details.js");
+  const S = "SECRET";
+  const seg = (marker: number, body: Buffer | string) => {
+    const b = Buffer.from(body as string, "latin1");
+    const head = Buffer.from([0xff, marker, 0, 0]);
+    head.writeUInt16BE(b.length + 2, 2);
+    return Buffer.concat([head, b]);
+  };
+  // Exif, little-endian: the author, then the turn (6: on its side)
+  const exif = Buffer.from(`Exif\0\0II*\0\x08\0\0\0\x02\0\x3b\x01\x02\0\x07\0\0\0\x26\0\0\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0${S}\0`, "latin1");
+  const colours = seg(0xe2, "ICC_PROFILE\0colours");
+  const table = seg(0xdb, "table");
+  const scan = Buffer.concat([seg(0xda, "scan"), Buffer.from([1, 2, 0xff, 0, 3, 0xff, 0xd0, 4])]);
+  const end = Buffer.from([0xff, 0xd9]);
+  const start = Buffer.from([0xff, 0xd8]);
+  const jpg = withoutDetails(Buffer.concat([start, seg(0xe0, `JFIF\0\x01\x01\0\0\x01\0\x01\x01\x01${S}`), seg(0xe1, exif), seg(0xe1, `http://ns.adobe.com/xap/1.0/\0${S}`), seg(0xed, S), colours, seg(0xfe, S), table, scan, end, Buffer.from(S)]))!;
+  assert.equal(jpg.mime, "image/jpeg");
+  assert.ok(!jpg.data.includes(S) && jpg.data.includes(colours) && jpg.data.subarray(-scan.length - table.length - 2).equals(Buffer.concat([table, scan, end])));
+  assert.ok(jpg.data.includes(Buffer.from([0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6])), "the turn");
+  assert.deepEqual(withoutDetails(jpg.data), jpg, "nothing left to take out");
+
+  assert.deepEqual(withoutDetails(tinyPng(S))!.data, tinyPng());
+  const chunk = (type: string, body: string) => {
+    const b = Buffer.from(`${type}\0\0\0\0${body}${body.length % 2 ? "\0" : ""}`, "latin1");
+    b.writeUInt32LE(body.length, 4);
+    return b;
+  };
+  const riff = (...c: Buffer[]) => {
+    const b = Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBP", "latin1"), ...c]);
+    b.writeUInt32LE(b.length - 8, 4);
+    return b;
+  };
+  const webp = withoutDetails(riff(chunk("VP8X", "\x0c\0\0\0\0\0\0\0\0\0"), chunk("VP8 ", "pixels!"), chunk("EXIF", S), chunk("XMP ", S)))!;
+  assert.deepEqual(webp.data, riff(chunk("VP8X", "\0\0\0\0\0\0\0\0\0\0"), chunk("VP8 ", "pixels!")));
+  const frame = ",\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0";
+  const loop = "!\xff\x0bNETSCAPE2.0\x03\x01\0\0\0";
+  const gif = (note: string) => Buffer.from(`GIF89a\x01\0\x01\0\0\0\0${loop}${note}${frame};`, "latin1");
+  assert.deepEqual(withoutDetails(Buffer.concat([gif(`!\xfe\x06${S}\0`), Buffer.from(S)]))!.data, gif(""));
+  for (const other of ["", "BM", "II*\0", "<svg/>", "GIF89a"]) assert.equal(withoutDetails(Buffer.from(other)), null, other);
 });
