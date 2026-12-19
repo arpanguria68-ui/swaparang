@@ -9671,3 +9671,32 @@ test("190. Excel: hidden sheets, rows and columns don't go to the AI and the tex
     assert.ok(sent.includes("hidden in the workbook: 2 hidden sheets, 1 hidden row, 1 hidden column]"), sent);
   });
 });
+
+test("191. Indian numbers are hidden however they are written, and come back; years, card ends and ordinary words stay", async () => {
+  const { encodeWithTables } = await import("../src/text-tables.js");
+  const run = async (text: string) => {
+    const state = new SwaparangState({ salt: "forms" });
+    const out = (await encodeWithTables(text, state)).cloaked;
+    return { out, back: decodeText(out, state).restored };
+  };
+  const hide: Array<[string, string]> = [
+    ...["Aadhaar: #", "Please check # today", "Set the Aadhaar number to # now"].flatMap((t) => ["XXXX XXXX 7394", "xxxx-xxxx-7394", "****-****-7394"].map((v) => [t, v] as [string, string])),
+    ...["VID: #", "Please check # today"].flatMap((t) => ["9173 6452 8106 4739", "9173-6452-8106-4739"].map((v) => [t, v] as [string, string])),
+    ...["PAN: #", "Please check # today"].flatMap((t) => ["BKTPD 4821 M", "BKTPD-4821-M"].map((v) => [t, v] as [string, string])),
+    ["My pan is # ok", "bktpd 4821 m"],
+    ...["mh-12-ab-4821", "22 BH 4821 AA", "22bh4821a"].map((v) => ["Please check # today", v] as [string, string]),
+    ["Vehicle number: #", "mh 12 ab 4821"],
+    ["Her passport was # then", "M 4821670"],
+    ...["PIN code: #", "Please update the pin code to # now", "Kothrud, Pune #", "Pune - #, India"].map((t) => [t, "411 038"] as [string, string])
+  ];
+  for (const [t, v] of hide) {
+    const text = t.replace("#", v);
+    const { out, back } = await run(text);
+    const last = /\d{3,}(?!.*\d{3,})/.exec(v)![0];
+    assert.ok(!out.includes(v) && !out.includes(last) && !out.includes("SUPPRESSED"), `${text} => ${out}`);
+    assert.equal(back, text);
+  }
+  // a birth date is sent as its year only, as after a label
+  assert.equal((await run("Please update the date of birth to 1991-08-14 now")).out, "Please update the date of birth to Born 1991 now");
+  for (const text of ["BLOCK 2024 A and HOTEL 1234 B", "Sales for 2021 2022 2023 went up", "Years 2020 2021 2022 2023", "Card XXXX XXXX XXXX 7394 was charged", "Revenue was 411 038 units", "Plan B 2500000 units", "As 12 of 2024 we had none, up 5 in 2023", "The release date is 2024-08-14", "Region us-12-ab-2024"]) assert.equal((await run(text)).out, text);
+});

@@ -404,6 +404,15 @@ const DATE_RX = String.raw`(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|
 const NUMERIC_ID = String.raw`(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{3,18}[A-Z0-9]`;
 const kw = (words: string) => new RegExp(String.raw`\b(?:${words})\W{0,6}(?:(?:no|nr|num|number|id|#)\W{0,3})?$`, "i");
 
+/** The same, also in a sentence: "update the PIN code to ..." */
+const kwTo = (words: string) => new RegExp(String.raw`\b(?:${words})\W{0,6}(?:(?:no|nr|num|number|id|#)\W{0,3})?(?:(?:is|was|to|as|from)\W{1,3}){0,2}$`, "i");
+/** "2020 2021 2022 2023" is a row of years */
+export const notYears = (m: string) => !m.trim().split(/[\s-]+/).every((g) => /^(?:19|20)\d\d$/.test(g));
+/** Two letters that start a number plate */
+const RTO = "an|ap|ar|as|br|cg|ch|dd|dl|dn|ga|gj|hp|hr|jh|jk|ka|kl|la|ld|mh|ml|mn|mp|mz|nl|od|or|pb|py|rj|sk|tg|tn|tr|ts|uk|up|wb";
+/** A PIN code in two halves looks like an amount, so the place before it has to say what it is */
+const PIN_CITY = "agra|ahmedabad|amritsar|aurangabad|bengaluru|bangalore|bhopal|bhubaneswar|chandigarh|chennai|coimbatore|delhi|faridabad|ghaziabad|goa|gurgaon|gurugram|guwahati|hyderabad|indore|jaipur|jodhpur|kanpur|kochi|kolkata|kozhikode|lucknow|ludhiana|madurai|mangaluru|mumbai|mysuru|mysore|nagpur|nashik|navi mumbai|noida|patna|pune|raipur|rajkot|ranchi|secunderabad|surat|thane|thiruvananthapuram|vadodara|varanasi|vijayawada|visakhapatnam";
+
 export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   // US
   { concept: "SSN", regex: /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g, confidence: 0.93 },
@@ -493,6 +502,20 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "AE_EMIRATES_ID", regex: /\b784-?\d{4}-?\d{7}-?\d\b/g, confidence: 0.97, validator: luhnOk },
   // India
   { concept: "IN_VOTER_ID", regex: /\b[A-Z]{3}\d{7}\b/g, confidence: 0.95, context: kw("voter|epic|election") },
+  // written with spaces or dashes; not "BLOCK 2024 A"
+  { concept: "PAN", regex: /\b[A-Z]{3}[ABCFGHJLPT][A-Z][ -](?!(?:19|20)\d\d)\d{4}[ -]?[A-Z]\b/g, confidence: 0.94 },
+  { concept: "PAN", regex: /\b[A-Z]{5}[ -]?\d{4}[ -]?[A-Z]\b/gi, confidence: 0.95, context: kwTo("pan(?:\\s*card)?") },
+  // the last four digits, as printed on a masked Aadhaar; not the end of a card number
+  { concept: "Aadhaar", regex: /(?<![A-Za-z0-9*•]|[Xx*•]{4}[ -])(?:[Xx]{4}([ -]?)[Xx]{4}|[*•]{4}([ -]?)[*•]{4})[ -]?\d{4}\b(?![ -]?\d)/g, confidence: 0.9 },
+  // a virtual ID: 16 digits in fours
+  { concept: "Aadhaar", regex: /\b[1-9]\d{3}([ -])\d{4}\1\d{4}\1\d{4}\b/g, confidence: 0.89, validator: notYears },
+  { concept: "VehicleNumber", regex: new RegExp(`\\b(?:${RTO})-\\d{1,2}-[a-z]{1,3}-\\d{4}\\b`, "gi"), confidence: 0.85 },
+  { concept: "VehicleNumber", regex: new RegExp(`\\b(?:${RTO})[ -]?\\d{1,2}[ -]?[a-z]{1,3}[ -]?\\d{4}\\b`, "gi"), confidence: 0.9, context: kwTo("vehicle|registration|reg|number plate|plate|car|bike|scooter|truck") },
+  { concept: "VehicleNumber", regex: /\b2\d[ -]?BH[ -]?\d{4}[ -]?[A-Z]{1,2}\b/gi, confidence: 0.9 },
+  { concept: "Passport", regex: /\b[A-Z][ -][1-9]\d{6}\b/g, confidence: 0.95, context: /\bpassport\b[^\n]{0,36}$/i },
+  { concept: "Postcode", regex: /\b[1-9]\d{2} \d{3}\b(?![ ,.]?\d)/g, confidence: 0.9, context: kwTo("pin|pin\\s*-?code|postal\\s*code|postcode") },
+  { concept: "Postcode", regex: /\b[1-9]\d{2} \d{3}\b(?![ ,.]?\d)/g, confidence: 0.9, context: new RegExp(`\\b(?:${PIN_CITY})\\W{1,4}$`, "i") },
+  { concept: "DateOfBirth", regex: /\b(?:19|20)\d\d-\d{2}-\d{2}\b/g, confidence: 0.97, context: kwTo("dob|d\\.o\\.b\\.?|date of birth|birth\\s*date") },
   { concept: "IN_ABHA", regex: /\b\d{2}-\d{4}-\d{4}-\d{4}\b/g, confidence: 0.92 },
   { concept: "IN_DRIVING_LICENCE", regex: /\b[A-Z]{2}[\s-]?\d{2}[\s-]?(?:19|20)\d{2}[\s-]?\d{7}\b/g, confidence: 0.88 }
 ];
@@ -558,7 +581,7 @@ export function internationalPhoneFake(seed: string, real: string): string | nul
 /** Postcode fake for non-Indian formats: US ZIPs keep the first 3 digits (HIPAA Safe Harbor), others keep the area letters */
 export function postcodeFake(seed: string, real: string): string | null {
   const t = real.trim();
-  if (/^[1-9]\d{5}$/.test(t)) return null; // Indian PIN: existing generator
+  if (/^[1-9]\d{2} ?\d{3}$/.test(t)) return null; // Indian PIN: existing generator
   const r = makeRng(seed);
   if (/^\d{5}(?:-\d{4})?$/.test(t)) return `${t.slice(0, 3)}${r.digits(2)}${t.length > 5 ? `-${r.digits(4)}` : ""}`;
   const area = t.match(/^[A-Za-z]{1,2}/)?.[0] ?? "";
