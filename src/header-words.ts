@@ -120,6 +120,14 @@ export function isLabelPhrase(value: string): boolean {
   return LABEL_END.test(ws[ws.length - 1]) && ws.every((w) => LABEL_WORDS.has(w) || LABEL_END.test(w) || ["of", "and", "mobile", "phone", "email", "e-mail", "mail", "contact", "account", "pin", "zip", "full", "first", "last", "middle"].includes(w));
 }
 
+/** The first word of such a label, wherever the text has it ("ration" of "ration card", "Driving" of "Driving licence") */
+export function startsLabel(value: string, text: string): boolean {
+  const v = value.trim();
+  if (!v || v.length > 60 || !v.toLowerCase().split(/\s+/).every((w) => LABEL_WORDS.has(w))) return false;
+  const uses = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])(?:[^\\S\\r\\n]+(\\p{L}+))?`, "gu"))];
+  return uses.length > 0 && uses.every((m) => m[1] !== undefined && isLabelPhrase(`${v} ${m[1]}`));
+}
+
 /** Learned from a model before it was told apart, and not asked for in the rules file */
 export const isLearnedFieldName = (v: string): boolean => v.length <= 80 && !/\s/.test(v) && (JOINED.test(v) || DATE_PATTERN.test(v)) && !asked.has(v.toLowerCase()) && isFieldName(v);
 

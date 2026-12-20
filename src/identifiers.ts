@@ -378,7 +378,8 @@ export const IDENTIFIER_CONCEPTS: IdentifierConcept[] = [
   // India (in addition to PAN, Aadhaar, GSTIN, IFSC, UPI already in the base ontology)
   C({ concept: "IN_VOTER_ID", label: "Indian voter ID (EPIC)", country: "IN", regimes: ["DPDP"], description: "Election commission photo identity card number", aliases: ["voter id", "epic number", "epic no", "election card"], fake: (r) => `${r.letters(3)}${r.digits(7)}` }),
   C({ concept: "IN_ABHA", label: "Indian ABHA number", country: "IN", regimes: ["DPDP", "HIPAA"], description: "Ayushman Bharat health account number", aliases: ["abha number", "abha no", "health account number"], fake: (r) => `91-${r.digits(4)}-${r.digits(4)}-${r.digits(4)}` }),
-  C({ concept: "IN_DRIVING_LICENCE", label: "Indian driving licence", country: "IN", regimes: ["DPDP"], description: "Indian driving licence number", aliases: ["dl no", "driving licence no", "driving license no"], fake: (r, real) => applyLayout(real, `${r.letters(2)}${r.digits(2)}20${r.digits(9)}`) })
+  C({ concept: "IN_DRIVING_LICENCE", label: "Indian driving licence", country: "IN", regimes: ["DPDP"], description: "Indian driving licence number", aliases: ["dl no", "driving licence no", "driving license no"], fake: (r, real) => applyLayout(real, `${r.letters(2)}${r.digits(2)}20${r.digits(9)}`) }),
+  C({ concept: "IN_RATION_CARD", label: "Indian ration card", country: "IN", regimes: ["DPDP"], description: "Ration card number; every state has its own form", aliases: ["ration card", "ration card no", "ration card number"], fake: (r, real) => shapeLike(r, real) })
 ];
 
 /** Extra header aliases for concepts that already exist in the base ontology */
@@ -412,6 +413,10 @@ export const notYears = (m: string) => !m.trim().split(/[\s-]+/).every((g) => /^
 const RTO = "an|ap|ar|as|br|cg|ch|dd|dl|dn|ga|gj|hp|hr|jh|jk|ka|kl|la|ld|mh|ml|mn|mp|mz|nl|od|or|pb|py|rj|sk|tg|tn|tr|ts|uk|up|wb";
 /** A PIN code in two halves looks like an amount, so the place before it has to say what it is */
 const PIN_CITY = "agra|ahmedabad|amritsar|aurangabad|bengaluru|bangalore|bhopal|bhubaneswar|chandigarh|chennai|coimbatore|delhi|faridabad|ghaziabad|goa|gurgaon|gurugram|guwahati|hyderabad|indore|jaipur|jodhpur|kanpur|kochi|kolkata|kozhikode|lucknow|ludhiana|madurai|mangaluru|mumbai|mysuru|mysore|nagpur|nashik|navi mumbai|noida|patna|pune|raipur|rajkot|ranchi|secunderabad|surat|thane|thiruvananthapuram|vadodara|varanasi|vijayawada|visakhapatnam";
+/** Every state writes its own ("4821670359", "02/G/0735221", "RJ 482167035921"), so the words beside it have to say what it is */
+const RATION_CARD = String.raw`\b(?:(?!(?:IS|WAS|TO|AS|FROM|OR|NO|ID|AND|FOR|HAS) )[A-Z]{1,4}[ \/\-]?|[a-z]{1,4}[\/\-]?|(?!as|or)(?:${RTO}) )?\d{2,16}(?:[ \/\-](?:[A-Za-z]{1,2}[ \/\-])?\d{2,12}){0,4}[A-Za-z]?\b`;
+const WHOLE_DATE = new RegExp(`^${DATE_RX}$`, "i");
+const isRationCard = (m: string) => /^(?:\D*\d){7,16}\D*$/.test(m) && !WHOLE_DATE.test(m);
 
 export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   // US
@@ -517,7 +522,9 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "Postcode", regex: /\b[1-9]\d{2} \d{3}\b(?![ ,.]?\d)/g, confidence: 0.9, context: new RegExp(`\\b(?:${PIN_CITY})\\W{1,4}$`, "i") },
   { concept: "DateOfBirth", regex: /\b(?:19|20)\d\d-\d{2}-\d{2}\b/g, confidence: 0.97, context: kwTo("dob|d\\.o\\.b\\.?|date of birth|birth\\s*date") },
   { concept: "IN_ABHA", regex: /\b\d{2}-\d{4}-\d{4}-\d{4}\b/g, confidence: 0.92 },
-  { concept: "IN_DRIVING_LICENCE", regex: /\b[A-Z]{2}[\s-]?\d{2}[\s-]?(?:19|20)\d{2}[\s-]?\d{7}\b/g, confidence: 0.88 }
+  { concept: "IN_DRIVING_LICENCE", regex: /\b[A-Z]{2}[\s-]?\d{2}[\s-]?(?:19|20)\d{2}[\s-]?\d{7}\b/g, confidence: 0.88 },
+  { concept: "IN_RATION_CARD", regex: new RegExp(RATION_CARD, "g"), confidence: 0.97, context: kwTo(String.raw`ration\s*card(?:\s+(?:no\.?|number))?(?:\s+(?:of|for)(?:\s+\S+){1,3})?`), validator: isRationCard },
+  { concept: "IN_RATION_CARD", regex: new RegExp(String.raw`${RATION_CARD}(?=\s+is\s+(?:\p{L}+(?:['’]s)?\s+){0,3}ration\s*card)`, "gu"), confidence: 0.97, validator: isRationCard }
 ];
 
 // ------------------------------------------------------------------ fakes
