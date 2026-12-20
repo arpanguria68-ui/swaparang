@@ -43,7 +43,8 @@ import { encodeText } from "./encoder.js";
 import crypto from "node:crypto";
 import { MetricsStore } from "./metrics.js";
 import { GatewayStore } from "./gateway-store.js";
-import { mountGateway } from "./gateway.js";
+import { mountGateway, upstreamOf } from "./gateway.js";
+import { testConnection } from "./connection-test.js";
 import { checkLmStudioHealth, mockAllowed, pickPlaygroundModel, providerConfigError } from "./providers.js";
 import { LangfuseConfig, LangSmithConfig, ProviderConfig, SheetTable, VariantId } from "./types.js";
 import { runVariant1 } from "./variants/variant1.js";
@@ -1199,6 +1200,15 @@ export function createApp(opts?: {
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
+  });
+
+  // One short fixed message to the service: is it up, does the key work, what is left of its limits. Only for
+  // connections this person sends through: an admin sees other people's, but must not spend on their keys
+  const testLimiter = rateLimit({ windowMs: 60_000, limit: 10, keyGenerator: (_req, res) => userOf(res as Response).id, message: { error: "Too many tests. Wait a minute and try again." } });
+  app.post("/api/gateway/connections/:id/test", testLimiter, async (req, res) => {
+    const conn = gatewayStore.usableConnections(userOf(res).id).find((c) => c.id === String(req.params.id));
+    if (!conn) return void res.status(404).json({ error: "Connection not found." });
+    res.json(await testConnection(conn, upstreamOf(gatewayStore, conn)));
   });
 
   app.delete("/api/gateway/connections/:id", (req, res) => {

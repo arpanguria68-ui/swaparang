@@ -2320,7 +2320,7 @@ async function loadGateway() {
     ? `<div class="table-wrap" style="margin-top:0;"><table class="data-table compact"><thead><tr><th>Name</th><th>Type</th><th>Model</th><th>Key</th><th>Use</th><th></th></tr></thead><tbody>${data.connections
         .map(
           (c) =>
-            `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(GW_KIND_LABEL[c.kind] || c.kind)}</td><td>${escapeHtml(c.defaultModel || "—")}</td><td>${c.hasApiKey ? `…${escapeHtml(c.apiKeyHint)}` : "none"}</td><td><span class="pill ${c.scope === "org" ? "bad" : "muted"}">${c.scope === "org" ? "everyone" : "personal"}</span></td><td>${
+            `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(GW_KIND_LABEL[c.kind] || c.kind)}</td><td>${escapeHtml(c.defaultModel || "—")}</td><td>${c.hasApiKey ? `…${escapeHtml(c.apiKeyHint)}` : "none"}</td><td><span class="pill ${c.scope === "org" ? "bad" : "muted"}">${c.scope === "org" ? "everyone" : "personal"}</span></td><td>${c.scope === "org" || c.owner === me ? `<button class="btn small" data-testconn="${escapeHtml(c.id)}" title="Sends one short message to the service">Test</button> ` : ""}${
               canDelete(c) ? `<button class="btn small danger" data-delconn="${escapeHtml(c.id)}" data-name="${escapeHtml(c.name)}">Remove</button>` : ""
             }</td></tr>`
         )
@@ -2341,6 +2341,32 @@ async function loadGateway() {
   const usable = data.connections.filter((c) => c.scope === "org" || c.owner === me);
   sel.innerHTML = usable.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(GW_KIND_LABEL[c.kind] || c.kind)})</option>`).join("");
   document.getElementById("gwKeyBtn").disabled = usable.length === 0;
+}
+
+/** "998 of 1,000 requests left, full again in 6 min" */
+function gwAllowance(a) {
+  const n = (v) => v.toLocaleString();
+  const s = a.resetsIn;
+  const when = s === undefined ? "" : s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
+  const left = a.left === undefined ? `limit ${n(a.limit)} ${a.what}` : `${n(a.left)}${a.limit === undefined ? "" : ` of ${n(a.limit)}`} ${a.what} left`;
+  return when ? `${left}, resets in ${when}` : left;
+}
+
+/** The answer goes in a row of its own under the connection */
+async function gwTest(btn) {
+  const row = btn.closest("tr");
+  if (!row.nextElementSibling?.classList.contains("gw-test")) row.insertAdjacentHTML("afterend", '<tr class="gw-test"><td colspan="6" role="status"></td></tr>');
+  const cell = row.nextElementSibling.firstElementChild;
+  btn.disabled = true;
+  cell.textContent = "Testing…";
+  const res = await fetch(`/api/gateway/connections/${encodeURIComponent(btn.dataset.testconn)}/test`, { method: "POST" }).catch(() => null);
+  const t = await res?.json().catch(() => null);
+  btn.disabled = false;
+  if (!res?.ok || !t) return void (cell.textContent = t?.error || "The test didn't finish. Try again.");
+  const [pill, label] = { ok: ["ok", "Working"], limited: ["warn", "Over limit"], key: ["bad", "Key refused"], model: ["bad", "Wrong model"], down: ["bad", "Not answering"], unexpected: ["warn", "Check settings"] }[t.state];
+  const took = t.state === "ok" ? `Answered in ${Math.max(0.1, t.ms / 1000).toFixed(1)} s.` : "";
+  const limits = t.limits.length ? `Limits: ${t.limits.map(gwAllowance).join("; ")}.` : t.state === "ok" ? "This service doesn't report its limits." : "";
+  cell.innerHTML = `<span class="pill ${pill}">${label}</span> ${[t.state === "ok" ? "" : t.message, took, limits].filter(Boolean).map(escapeHtml).join(" ")}`;
 }
 
 function gwSyncKindFields() {
@@ -2462,6 +2488,8 @@ document.getElementById("gatewayCard")?.addEventListener("click", async (e) => {
   const revoke = e.target.closest("[data-revoke]");
   const quota = e.target.closest("[data-quota]");
   const route = e.target.closest("[data-route]");
+  const test = e.target.closest("[data-testconn]");
+  if (test) return gwTest(test);
   if (route) return openRoute(route.dataset.route);
   if (quota) {
     const v = window.prompt(`Monthly calls for ${quota.dataset.name} (chat requests + MCP tool calls). 0 = unlimited.`, quota.dataset.current);

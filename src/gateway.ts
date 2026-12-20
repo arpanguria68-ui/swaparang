@@ -36,6 +36,19 @@ import { addFile, addText, emptyMix } from "./content-profile.js";
 import type { OwnerGate } from "./owner-gate.js";
 import { runFor } from "./fair-turn.js";
 
+/** Where a connection's requests go, and the headers that carry its real key */
+export function upstreamOf(store: GatewayStore, conn: Connection): { base: string; headers: Record<string, string> } {
+  const base = conn.kind === "lmstudio" ? resolveLlmBaseUrl("lmstudio", conn.baseUrl || undefined) : conn.baseUrl.replace(/\/+$/, "");
+  const apiKey = store.upstreamApiKey(conn) || (conn.kind === "lmstudio" ? "lm-studio" : "");
+  const headers: Record<string, string> = { "content-type": "application/json" }
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+  if (conn.kind === "anthropic" && apiKey) {
+    headers["x-api-key"] = apiKey;
+    headers["anthropic-version"] = "2023-06-01";
+  }
+  return { base, headers }
+}
+
 /**
  * OpenAI-compatible gateway. Apps point their base URL at /v1 (or /openai/v1) and use an internal
  * key; every message, tool argument and attached spreadsheet is cloaked with the key owner's vault,
@@ -408,17 +421,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     return { key, conn, route: store.routeOf(key) };
   };
 
-  const upstream = (conn: Connection) => {
-    const base = conn.kind === "lmstudio" ? resolveLlmBaseUrl("lmstudio", conn.baseUrl || undefined) : conn.baseUrl.replace(/\/+$/, "");
-    const apiKey = store.upstreamApiKey(conn) || (conn.kind === "lmstudio" ? "lm-studio" : "");
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    if (apiKey) headers.authorization = `Bearer ${apiKey}`;
-    if (conn.kind === "anthropic" && apiKey) {
-      headers["x-api-key"] = apiKey;
-      headers["anthropic-version"] = "2023-06-01";
-    }
-    return { base, headers };
-  };
+  const upstream = (conn: Connection) => upstreamOf(store, conn);
 
   type RequestInfo = Parameters<NonNullable<GatewayDeps["onRequest"]>>[0];
   const report = (key: InternalKey, req: Request, info: RequestInfo) => {
