@@ -28,7 +28,7 @@ export function legalInfoFromEnv(env: NodeJS.ProcessEnv = process.env): LegalInf
     operator: operator || "[operator name]",
     contact: contact || "privacy@example.com",
     jurisdiction: env.SWAPARANG_LEGAL_JURISDICTION?.trim() || "India",
-    hosting: env.SWAPARANG_LEGAL_HOSTING?.trim() || "Oracle Cloud Infrastructure",
+    hosting: env.SWAPARANG_LEGAL_HOSTING?.trim() || "[hosting company]",
     hostingRegion: env.SWAPARANG_LEGAL_HOSTING_REGION?.trim() || "[hosting region]",
     source: env.SWAPARANG_SOURCE_URL?.trim() || "https://github.com/arpanguria68-ui/swaparang",
     updated: env.SWAPARANG_LEGAL_UPDATED?.trim() || "2026-12-11",

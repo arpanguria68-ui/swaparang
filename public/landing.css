@@ -270,7 +270,7 @@ thead th { font-size: var(--small); font-weight: 600; }
 @media (min-width: 701px) {
   .cases, .scores, .papers, .ours-band dl, .groups, .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .checks { grid-column: 1 / -1; }
-  .group { grid-row: span 5; grid-template-rows: subgrid; }
+  .group { grid-row: span 6; grid-template-rows: subgrid; }
   .group ul { display: contents; }
   .way { grid-row: span 2; grid-template-rows: subgrid; }
 }

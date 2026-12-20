@@ -630,6 +630,8 @@ Limits:
   `swaparang` terminal, the workbench (LM Studio provider), V2 embeddings, the injection guard, the
   decision model for typed text and the column classifier use them. For speed, point the gateway at a provider instead.
 
+To run it for a company on its own server, follow [deploy/INSTALL.md](deploy/INSTALL.md).
+
 ## Oracle Cloud Free Tier: hosted, metered test service
 
 [deploy/oracle](deploy/oracle) runs everything on one **Always Free Ampere A1** VM (ARM64, 4 OCPU, 24 GB RAM):

@@ -33,7 +33,7 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      - SWAPARANG_DOMAIN=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:?Set SWAPARANG_DOMAIN in .env}}
+      - SWAPARANG_DOMAIN=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}}
       # A previous address, kept for apps already connected to it (blank = none)
       - SWAPARANG_OLD_DOMAIN=${SWAPARANG_OLD_DOMAIN:-http://old-address.invalid}
       - ACME_EMAIL_LINE=${ACME_EMAIL:+email ${ACME_EMAIL}}
@@ -54,8 +54,8 @@ services:
     networks: [default, ocr_private]
     environment:
       - PORT=8787
-      - SWAPARANG_ALLOWED_HOSTS=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}},${SWAPARANG_OLD_DOMAIN:-}
-      - SWAPARANG_ALLOWED_ORIGINS=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}}
+      - SWAPARANG_ALLOWED_HOSTS=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}},${SWAPARANG_OLD_DOMAIN:-}
+      - SWAPARANG_ALLOWED_ORIGINS=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}}
       - SWAPARANG_APP_ORIGINS=${APP_ORIGINS:-https://pivot.claude.ai}
       # One proxy hop (Caddy): real client IPs for throttles, Secure cookies over HTTPS
       - SWAPARANG_TRUST_PROXY=1
@@ -71,8 +71,8 @@ services:
       # AGPL-3.0: link shown to users as "Source code" (your public repository of what you run)
       - SWAPARANG_SOURCE_URL=${SWAPARANG_SOURCE_URL:-${CLOAK_SOURCE_URL:-https://github.com/arpanguria68-ui/swaparang}}
       - SWAPARANG_VAULT_PATH=/data/vault/vault.enc.json
-      - SWAPARANG_VAULT_PASSPHRASE=${SWAPARANG_VAULT_PASSPHRASE:-${CLOAK_VAULT_PASSPHRASE:?Set SWAPARANG_VAULT_PASSPHRASE in .env}}
-      - SWAPARANG_GATEWAY_SECRET=${SWAPARANG_GATEWAY_SECRET:-${CLOAK_GATEWAY_SECRET:?Set SWAPARANG_GATEWAY_SECRET in .env}}
+      - SWAPARANG_VAULT_PASSPHRASE=${SWAPARANG_VAULT_PASSPHRASE:-${CLOAK_VAULT_PASSPHRASE:-}}
+      - SWAPARANG_GATEWAY_SECRET=${SWAPARANG_GATEWAY_SECRET:-${CLOAK_GATEWAY_SECRET:-}}
       - SWAPARANG_ADMIN_USER=${SWAPARANG_ADMIN_USER:-${CLOAK_ADMIN_USER:-}}
       - SWAPARANG_ADMIN_PASSWORD=${SWAPARANG_ADMIN_PASSWORD:-${CLOAK_ADMIN_PASSWORD:-}}
       # Forgotten admin password: set SWAPARANG_ADMIN_RESET=true, restart once, then remove it
@@ -140,7 +140,7 @@ services:
       - OCR_CACHE_IMAGES=${OCR_CACHE_IMAGES:-}
       # Sign-in through an OpenID Connect provider (Keycloak profile below, Auth0, Okta, Entra ID, Google...).
       # Off while SWAPARANG_OIDC_ISSUER is blank. See README, "Sign in with an identity provider".
-      - SWAPARANG_PUBLIC_URL=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}}
+      - SWAPARANG_PUBLIC_URL=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}}
       - SWAPARANG_OIDC_ISSUER=${SWAPARANG_OIDC_ISSUER:-${CLOAK_OIDC_ISSUER:-}}
       - SWAPARANG_OIDC_CLIENT_ID=${SWAPARANG_OIDC_CLIENT_ID:-${CLOAK_OIDC_CLIENT_ID:-}}
       - SWAPARANG_OIDC_CLIENT_SECRET=${SWAPARANG_OIDC_CLIENT_SECRET:-${CLOAK_OIDC_CLIENT_SECRET:-}}
@@ -183,7 +183,7 @@ services:
     # The post-deploy check inside this container reaches the public name via the host's Caddy,
     # without relying on the cloud routing traffic back to its own public IP
     extra_hosts:
-      - "${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}}:host-gateway"
+      - "${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}}:host-gateway"
     volumes:
       - ./data/vault:/data/vault
     healthcheck:
@@ -395,7 +395,7 @@ services:
       - KC_DB_USERNAME=keycloak
       - KC_DB_PASSWORD=${KEYCLOAK_DB_PASSWORD:-}
       # behind Caddy (TLS ends there) under /kc
-      - KC_HOSTNAME=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}}/kc
+      - KC_HOSTNAME=https://${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}}/kc
       - KC_HTTP_RELATIVE_PATH=/kc
       - KC_HTTP_ENABLED=true
       - KC_PROXY_HEADERS=xforwarded
@@ -404,7 +404,7 @@ services:
       - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN:-admin}
       - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-}
       # read by the realm import (swaparang-realm.json)
-      - SWAPARANG_DOMAIN=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN}}
+      - SWAPARANG_DOMAIN=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}}
       - SWAPARANG_OIDC_CLIENT_SECRET=${SWAPARANG_OIDC_CLIENT_SECRET:-${CLOAK_OIDC_CLIENT_SECRET:-}}
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro

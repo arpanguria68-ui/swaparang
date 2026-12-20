@@ -22,7 +22,7 @@ services:
       - SWAPARANG_VAULT_PATH=/data/vault/vault.enc.json
       # Gateway: encrypts stored upstream API keys. Blank = random key file /data/vault/gateway.key
       - SWAPARANG_GATEWAY_SECRET=${SWAPARANG_GATEWAY_SECRET:-${CLOAK_GATEWAY_SECRET:-}}
-      - SWAPARANG_VAULT_PASSPHRASE=${SWAPARANG_VAULT_PASSPHRASE:-${CLOAK_VAULT_PASSPHRASE:?Set SWAPARANG_VAULT_PASSPHRASE in .env}}
+      - SWAPARANG_VAULT_PASSPHRASE=${SWAPARANG_VAULT_PASSPHRASE:-${CLOAK_VAULT_PASSPHRASE:-}}
       # One-time passphrase rotation: set to the previous passphrase, start once, then remove
       - SWAPARANG_VAULT_OLD_PASSPHRASE=${SWAPARANG_VAULT_OLD_PASSPHRASE:-${CLOAK_VAULT_OLD_PASSPHRASE:-}}
       - LANGSMITH_TRACING=${LANGSMITH_TRACING:-false}
