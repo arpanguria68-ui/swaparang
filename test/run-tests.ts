@@ -9753,3 +9753,60 @@ test("194. A ration card number is hidden in every state's form and comes back; 
     }
   for (const text of ["We printed 4821670 ration cards", "The ration card is 12 pages", "Ration cards 2500000 in all", "The ration card was 350 000 rupees"]) assert.equal((await run(text)).out, text);
 });
+
+test("195. Testing a connection says if it works, what is wrong, and what is left of its limits; never shows the key", async () => {
+  const { allowances, secondsUntil, testConnection } = await import("../src/connection-test.js");
+  const now = Date.parse("2026-12-20T10:00:00Z");
+  for (const [v, s] of [["6m0s", 360], ["20ms", 1], ["1h2m3.5s", 3724], ["12", 12], [String(now + 5000), 5], [String(now / 1000 + 7), 7], ["2026-12-20T10:01:00Z", 60], ["soon", undefined], [null, undefined]] as Array<[string | null, number | undefined]>) assert.equal(secondsUntil(v, now), s, String(v));
+  assert.deepEqual(allowances(new Headers({ "anthropic-ratelimit-tokens-limit": "80000", "anthropic-ratelimit-tokens-remaining": "79000", "x-ratelimit-limit": "20", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "30" }), now), [
+    { what: "tokens", limit: 80000, left: 79000, resetsIn: undefined },
+    { what: "requests", limit: 20, left: 0, resetsIn: 30 }
+  ]);
+
+  const KEY = "sk-test-0000";
+  const ok = JSON.stringify({ choices: [{ message: { content: "OK" } }] });
+  let reply: { status: number; headers?: Record<string, string>; body: string } = { status: 200, body: ok };
+  let sent = "";
+  const up = http.createServer((req, res) => {
+    let b = "";
+    req.on("data", (d) => (b += d));
+    req.on("end", () => {
+      if (req.url === "/v1/models") return void res.end(JSON.stringify({ data: [{ id: "good" }] }));
+      sent = `${req.headers.authorization} ${b}`;
+      res.writeHead(reply.status, reply.headers).end(reply.body);
+    });
+  });
+  await new Promise<void>((r) => up.listen(0, "127.0.0.1", () => r()));
+  const { app } = createApp({ auth: "off", usersPath: null, gatewayPath: null, guardrailsPath: null, mcpHttp: false });
+  const server = await new Promise<http.Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/gateway/connections`;
+  const post = async (path: string, body: unknown = {}) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const baseUrl = `http://127.0.0.1:${(up.address() as { port: number }).port}/v1`;
+  try {
+    const id = (await (await post("", { kind: "custom", name: "Up", baseUrl, apiKey: KEY, defaultModel: "m" })).json()).connection.id;
+    const run = async (r: typeof reply) => {
+      reply = r;
+      const text = await (await post(`/${id}/test`)).text();
+      assert.ok(!text.includes(KEY), text);
+      return JSON.parse(text);
+    };
+    const good = await run({ status: 200, headers: { "x-ratelimit-limit-requests": "1000", "x-ratelimit-remaining-requests": "998", "x-ratelimit-reset-requests": "6m0s" }, body: ok });
+    assert.equal(good.state, "ok");
+    assert.deepEqual(good.limits, [{ what: "requests", limit: 1000, left: 998, resetsIn: 360 }]);
+    assert.ok(sent.startsWith(`Bearer ${KEY} `) && sent.includes("Reply with the word OK."));
+    assert.equal((await run({ status: 200, body: "<html>" })).state, "unexpected");
+    assert.equal((await run({ status: 401, body: `{"error":{"message":"bad ${KEY}"}}` })).state, "key");
+    assert.match((await run({ status: 429, headers: { "retry-after": "17" }, body: "{}" })).message, /wait 17 s/);
+    assert.equal((await run({ status: 404, body: "{}" })).state, "model");
+    assert.equal((await run({ status: 503, body: "" })).state, "down");
+    assert.match((await run({ status: 400, body: `{"error":{"message":"no ${KEY} here"}}` })).message, /no \[key\] here/);
+    assert.equal((await post("/con-none/test")).status, 404);
+    for (let i = 0; i < 2; i++) await post(`/${id}/test`);
+    assert.equal((await post(`/${id}/test`)).status, 429);
+    const gone = { id: "x", kind: "custom", defaultModel: "m" } as Parameters<typeof testConnection>[0];
+    assert.equal((await testConnection(gone, { base: "http://127.0.0.1:9/v1", headers: {} })).state, "down");
+  } finally {
+    server.close();
+    up.close();
+  }
+});

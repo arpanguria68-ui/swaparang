@@ -697,6 +697,7 @@ From a laptop with Node 20+ and this repository: `SWAPARANG_CHECK_KEY=swp_... no
 - Every chat request and every MCP tool call counts against the key's **monthly quota**, plus its per-minute rate limit.
 - Usage is recorded per month: calls, personal values protected and bytes received.
 - Keys that non-admin users create get at most `SWAPARANG_DEFAULT_MONTHLY_QUOTA` (default 1,000). Admins choose any quota when they create a key, or change it later with the **Quota** button on the Gateway card.
+- **Test:** press **Test** beside a connection to see whether the service answers, whether its key and model work, how long it took, and what is left of its request and token limits when the service reports them. It sends one short fixed message ("Reply with the word OK."), which the service counts like any other. Ten tests a minute per person.
 - **Backups:** press **Change** beside a key to choose up to three backup connections, in order. When a service is down, over its limit or takes more than `SWAPARANG_SWITCH_AFTER_SECONDS` (default 45) to start answering, the same masked request goes to the next one, which uses its own model. Requests never go to a connection that isn't chosen there, a refused request or wrong API key is reported instead of switched, and an answer that has started is never joined to another. The call log shows which service answered.
 - A key that runs out gets HTTP 429 (`insufficient_quota`) until the 1st of the next month.
 - `data/vault/mcp-audit.jsonl` keeps a value-free line per MCP call.

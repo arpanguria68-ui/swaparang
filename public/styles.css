@@ -346,6 +346,7 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--a
 .data-table.compact th, .data-table.compact td { padding: 8px 10px; white-space: nowrap; vertical-align: middle; }
 .data-table.compact th[title] { cursor: help; text-decoration: underline dotted var(--viz-axis); text-underline-offset: 3px; }
 .pill { white-space: nowrap; }
+.data-table.compact .gw-test td { white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------- Guardrail designer ---------- */
 .guard-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
