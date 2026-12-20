@@ -9723,12 +9723,33 @@ test("192. A name model that takes part of an ID number for a name doesn't break
 test("193. A label a name model takes for a person stays readable; names made of other words are still hidden", async () => {
   const { promptSeederFromEnv } = await import("../src/prompt-models.js");
   const { encodeWithTables } = await import("../src/text-tables.js");
-  const run = async (label: string) => {
+  const run = async (label: string, taken = label) => {
     const state = new SwaparangState({ salt: "labels" });
     const text = `Please update the ${label} to KLM4821673 now`;
-    await promptSeederFromEnv({} as NodeJS.ProcessEnv, { textDetector: async () => [{ text: label, label: "PERSON" }], rules: null })!([text], state);
+    await promptSeederFromEnv({} as NodeJS.ProcessEnv, { textDetector: async () => [{ text: taken, label: "PERSON" }], rules: null })!([text], state);
     return (await encodeWithTables(text, state)).cloaked;
   };
   for (const label of ["Voter ID", "EPIC Number", "Driving Licence Number", "Ration Card", "Father's Name", "Pin Code", "Landline", "Vehicle Number", "Postal Address", "Blood Group"]) assert.ok((await run(label)).includes(`the ${label} to`), label);
   for (const label of ["Asha Card", "Apollo Group", "Voter Iyer", "Rohan Policy", "Lakeview Plate"]) assert.ok(!(await run(label)).includes(label), label);
+  // the model may take only its first word
+  for (const [label, taken] of [["ration card", "ration"], ["Driving licence", "Driving"]]) assert.ok((await run(label, taken)).includes(`the ${label} to`), label);
+  assert.ok(!(await run("Asha card", "Asha")).includes("Asha"));
+});
+
+test("194. A ration card number is hidden in every state's form and comes back; dates and counts beside the words stay", async () => {
+  const { encodeWithTables } = await import("../src/text-tables.js");
+  const run = async (text: string) => {
+    const state = new SwaparangState({ salt: "ration" });
+    const out = (await encodeWithTables(text, state)).cloaked;
+    return { out, back: decodeText(out, state).restored };
+  };
+  for (const v of ["4821670359", "482167035921", "02/G/0735221", "RJ482167035921", "kl 4821670359", "4821 6703 59", "4821670359A", "9845012377"])
+    for (const t of ["Ration Card: #", "Please update the Ration Card to # now", "My ration card number is #", "ration card no. #, thanks", "The ration card of Farah Pillai is #", "# is my ration card number", "मेरा राशन कार्ड नंबर # है"]) {
+      const text = t.replace("#", v);
+      const { out, back } = await run(text);
+      const [before, after] = t.replace("Farah Pillai", "").split("#");
+      assert.ok(out.startsWith(before.slice(0, 15)) && out.endsWith(after) && (!/\b(?:to|is) $/.test(before) || /\b(?:to|is) \S/.test(out)) && !out.includes(/\d{4,}/.exec(v)![0]) && !out.includes("SUPPRESSED"), `${text} => ${out}`);
+      assert.equal(back, text);
+    }
+  for (const text of ["We printed 4821670 ration cards", "The ration card is 12 pages", "Ration cards 2500000 in all", "The ration card was 350 000 rupees"]) assert.equal((await run(text)).out, text);
 });

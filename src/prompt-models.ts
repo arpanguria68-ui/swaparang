@@ -15,7 +15,7 @@ import { GUARD_MARKER_RX } from "./guardrails.js";
 import { decisionTextDetector, makeDecider, type DecisionMethod, type DecisionTrace } from "./decision.js";
 import { contentRoutingFromEnv, modelView, textKind } from "./content-profile.js";
 import { hideDetector, keepFilter, userRulesFromEnv, type UserRules } from "./user-rules.js";
-import { isFieldName, isLabelPhrase } from "./header-words.js";
+import { isFieldName, isLabelPhrase, startsLabel } from "./header-words.js";
 import { isPartyHeader } from "./column-values.js";
 import { findTables } from "./text-tables.js";
 import { turnsAt } from "./fair-turn.js";
@@ -149,7 +149,7 @@ function keeping(detect: TextDetector, isKept: (span: string) => boolean): TextD
     const isHeading = (span: string) =>
       span.toLowerCase().split(/[,;|\t]/).map((c) => c.trim())
         .every((c) => (isFieldName(c) || isPartyHeader(c)) && (headings ??= new Set(findTables(text).flatMap((t) => t.headers.map((h) => h.trim().toLowerCase())))).has(c));
-    return spans.filter((s) => !isKept(s.text) && !isFieldName(s.text, text, found) && !isLabelPhrase(s.text) && !isHeading(s.text));
+    return spans.filter((s) => !isKept(s.text) && !isFieldName(s.text, text, found) && !isLabelPhrase(s.text) && !startsLabel(s.text, text) && !isHeading(s.text));
   };
 }
 

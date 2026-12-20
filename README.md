@@ -551,7 +551,7 @@ Swaparang detects around 60 identifier types for 15 regulations. The catalogue l
 | GDPR / UK GDPR | German Steuer-ID, French NIR, Italian codice fiscale, Spanish DNI and NIE, Dutch BSN, Polish PESEL, Belgian national number, Swedish personnummer, Danish CPR, Finnish HETU, Irish PPSN, Portuguese NIF, EU/UK VAT numbers, IBAN, UK NINO, NHS number and UK postcodes. Online identifiers (UUID cookie, session and device IDs) and Article 9 special-category columns (religion, ethnicity, health, sexual orientation, union membership, biometric, genetic) are always suppressed. |
 | Americas | US SSN, ITIN, EIN, routing numbers, ZIP and ZIP+4, North American phone numbers; Canadian SIN and postal codes; Brazilian CPF and CNPJ; Mexican CURP and RFC. |
 | Asia-Pacific, Africa, Middle East | Australian TFN, Medicare and ABN; Chinese resident ID; Japanese My Number; Korean RRN; Singapore NRIC and FIN; South African ID; UAE Emirates ID. |
-| India (DPDP) | PAN, Aadhaar, GSTIN, IFSC, UPI, voter ID (EPIC), ABHA, driving licence. |
+| India (DPDP) | PAN, Aadhaar, GSTIN, IFSC, UPI, voter ID (EPIC), ABHA, driving licence, ration card. |
 | Payments (PCI DSS) | Card numbers, expiry dates and CVV / CVC. Security codes are always suppressed. |
 
 Every identifier is always detected. A profile adds what its regulation asks for on top:
