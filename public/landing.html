@@ -6,8 +6,8 @@
   <title>Swaparang: give AI the work, keep the private data</title>
   <meta name="description" content="Swaparang swaps names, contact details and account numbers for stand-ins before an AI model reads them, and puts the real ones back in its reply. Request access to the invited beta." />
   <meta name="theme-color" content="#ffffff" />
-  <link rel="stylesheet" href="/landing.css?v=20261216c" />
-  <script src="/landing.js?v=20261216c"></script>
+  <link rel="stylesheet" href="/landing.css?v=20261220a" />
+  <script src="/landing.js?v=20261220a"></script>
 </head>
 <body>
 <a class="skip" href="#access">Skip to the request form</a>
@@ -126,7 +126,7 @@
       <li data-reveal><button type="button" aria-expanded="false" aria-controls="k4"><span>Cards and accounts</span><span class="eg">4929 1612 0441 6028</span></button>
         <p id="k4">A card number still looks like a card number. Amounts are left alone, so the sums still work.</p></li>
       <li data-reveal><button type="button" aria-expanded="false" aria-controls="k5"><span>Government IDs</span><span class="eg">CCPPP4495N</span></button>
-        <p id="k5">Aadhaar, PAN, passport and tax numbers, from India and many other countries.</p></li>
+        <p id="k5">Aadhaar, PAN, voter ID, driving licence, ration card and passport numbers, and IDs from many other countries. Labels in Hindi are understood too. A number with nothing beside it to say what it is can be missed.</p></li>
       <li data-reveal><button type="button" aria-expanded="false" aria-controls="k6"><span>Passwords and keys</span><span class="eg">[REDACTED:secret]</span></button>
         <p id="k6">Secrets get no stand-in. They are taken out before the message leaves. Inside a file, a password with nothing beside it to say what it is can be missed.</p></li>
       <li data-reveal><button type="button" aria-expanded="false" aria-controls="k7"><span>Words you choose</span><span class="eg">Clients, project names</span></button>
@@ -194,10 +194,11 @@ API key
       <div class="group" data-reveal>
         <h3>Files and pictures</h3>
         <ul>
-          <li><h4>Reads the files you already have</h4><p>Excel, CSV, JSON, XML, SQL dumps and plain text.</p></li>
+          <li><h4>Reads the files you already have</h4><p>Excel, Word, PDF, CSV, JSON, XML, SQL dumps and plain text.</p></li>
           <li><h4>Answers across two sheets</h4><p>It can link a customer in one sheet to their orders in another, using stand-ins only.</p></li>
-          <li><h4>Covers details in pictures</h4><p>It recognises 18 kinds of document. ID cards, cheques and medical reports are stopped unless an admin allows them.</p></li>
+          <li><h4>Covers details in pictures</h4><p>Private text and faces are covered, and the place and camera details saved in a photo are removed. ID cards, cheques and medical reports are stopped unless an admin allows them.</p></li>
           <li><h4>Gives you the real file back</h4><p>Save the AI's letter, report or table with the real values in place.</p></li>
+          <li><h4>Leaves out what's hidden</h4><p>Hidden sheets, rows and columns in Excel are not sent. Nor is the hidden text it finds in Word and PDF files.</p></li>
         </ul>
       </div>
       <div class="group" data-reveal>
@@ -207,6 +208,7 @@ API key
           <li><h4>Never hide</h4><p>Keep your product names readable, so the AI knows what you mean.</p></li>
           <li><h4>Stop the message</h4><p>Choose words that must never be sent, even with a stand-in.</p></li>
           <li><h4>Decide by column</h4><p>Hide, keep, round off or remove a column. Next month's file is treated the same way.</p></li>
+          <li><h4>Learns from a miss</h4><p>Anyone can report a private word that got through. Once an admin confirms it, it is hidden from then on, unless it is an everyday word.</p></li>
         </ul>
       </div>
       <div class="group" data-reveal>
@@ -216,6 +218,7 @@ API key
           <li><h4>Takes out secrets</h4><p>Passwords and access keys it recognises are removed. They never get a stand-in.</p></li>
           <li><h4>Removes leaking links</h4><p>Web links built to carry your data away are cut from files and replies.</p></li>
           <li><h4>Can refuse when unsure</h4><p>If the checking model stops answering, the message is held back instead of being sent half checked.</p></li>
+          <li><h4>Points out made-up numbers</h4><p>If a reply contains a phone, account or ID number that the AI invented, a note under it says so.</p></li>
         </ul>
       </div>
       <div class="group" data-reveal>
@@ -225,6 +228,7 @@ API key
           <li><h4>Knows 15 privacy laws and standards</h4><p>GDPR, HIPAA, PCI DSS, India's DPDP and others. Some change what is hidden, and the rest label it for your reports. This helps with compliance but is not a certificate.</p></li>
           <li><h4>Keeps a log with no personal data</h4><p>It records what kind of detail was protected and when, never the detail itself.</p></li>
           <li><h4>Shows every call</h4><p>Read the exact text the AI was sent, stand-ins included, and give each key a monthly limit.</p></li>
+          <li><h4>Carries on when an AI service is down</h4><p>Choose up to three backups. The same protected message goes to the next one, and only to services you picked.</p></li>
         </ul>
       </div>
     </div>
@@ -398,9 +402,9 @@ API key
     <div class="tiles">
       <details name="faq" open data-reveal><summary>Does it catch everything?</summary><p>No, and no detector does. In <a href="#results">our own test</a> it missed 2 private words in 54. Swaparang combines fixed rules, number checks and a small model trained for this job. It can miss an unusual name, or hide an ordinary word. Don't make it your only safeguard for data you aren't allowed to share.</p></details>
       <details name="faq" data-reveal><summary>Where are my real values kept?</summary><p>On the Swaparang server, encrypted, in a store that belongs to your account. Other accounts can't read it, and you can clear it at any time. Whoever runs the server holds its keys. To hold them yourself, run your own copy.</p></details>
-      <details name="faq" data-reveal><summary>Which AI models can I use?</summary><p>OpenAI, Anthropic, and any service with an OpenAI-compatible address. You add your own key for it, which is stored encrypted and never shown again.</p></details>
+      <details name="faq" data-reveal><summary>Which AI models can I use?</summary><p>OpenAI, Anthropic, and any service with an OpenAI-compatible address. You add your own key for it, which is stored encrypted and never shown again. A Test button shows whether it works and, if the service reports it, how much of your limit is left.</p></details>
       <details name="faq" data-reveal><summary>Does it slow things down?</summary><p>A little. A short message usually takes a second or two longer. Long messages take more, and the beta runs on one modest server.</p></details>
-      <details name="faq" data-reveal><summary>What files can it read?</summary><p>Excel, CSV, JSON, XML, plain text and SQL dumps. It can also cover personal details it finds in pictures of documents.</p></details>
+      <details name="faq" data-reveal><summary>What files can it read?</summary><p>Excel (.xlsx), Word (.docx), PDF up to 100 pages, CSV, JSON, XML, plain text and SQL dumps. It can also cover personal details it finds in pictures of documents. Charts and pictures inside a workbook are not sent.</p></details>
     </div>
   </section>
 

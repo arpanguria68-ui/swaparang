@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Swaparang on an Oracle Cloud Always Free Ampere A1 VM (Ubuntu 22.04 / 24.04, ARM64).
+# Swaparang on one Ubuntu server (22.04 / 24.04, x86 or ARM64): your own, or an Oracle Cloud Ampere A1 VM.
+# Step by step for a company server: deploy/INSTALL.md
 #
 #   sudo ./setup.sh                          # HTTPS at <public-ip>.sslip.io
 #   sudo ./setup.sh swaparang.example.com you@example.com
 #   SKIP_INSTALL=1 ./setup.sh localhost      # any Docker host: skip installing Docker and the VM firewall
 #
-# Installs Docker from Ubuntu's repositories, opens ports 80/443 in the VM firewall, writes .env with
+# Installs Docker from Ubuntu's repositories, opens ports 80/443 in the server's firewall, writes .env with
 # fresh secrets (only if it does not exist), builds and starts the stack, and pulls the small models.
-# Also open 80/443 (TCP) and 443 (UDP) in the VCN security list in the Oracle console: see README.
+# Also open 80/443 (TCP) and 443 (UDP) in the cloud provider's firewall (Oracle: the VCN security list).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -29,14 +30,22 @@ fi
 systemctl enable --now docker
 if [ -n "${SUDO_USER:-}" ]; then usermod -aG docker "$SUDO_USER" || true; fi
 
-echo "==> VM firewall: allow 80/443 (Oracle's Ubuntu images reject them by default)"
-for rule in "tcp 80" "tcp 443" "udp 443"; do
-  set -- $rule
-  iptables -C INPUT -p "$1" --dport "$2" -m state --state NEW -j ACCEPT 2>/dev/null ||
-    iptables -I INPUT 5 -p "$1" --dport "$2" -m state --state NEW -j ACCEPT
-done
-if command -v netfilter-persistent >/dev/null 2>&1; then netfilter-persistent save; else
-  DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent && netfilter-persistent save
+echo "==> Firewall: allow 80/443"
+# ufw and iptables-persistent can't be installed together, so a server with ufw on keeps using ufw
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
+  ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp
+elif iptables -S INPUT | grep -qE '^-P INPUT DROP|-j (REJECT|DROP)'; then
+  # Oracle's Ubuntu images reject everything but SSH
+  for rule in "tcp 80" "tcp 443" "udp 443"; do
+    set -- $rule
+    iptables -C INPUT -p "$1" --dport "$2" -m state --state NEW -j ACCEPT 2>/dev/null ||
+      iptables -I INPUT 1 -p "$1" --dport "$2" -m state --state NEW -j ACCEPT
+  done
+  if command -v netfilter-persistent >/dev/null 2>&1; then netfilter-persistent save; else
+    DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent && netfilter-persistent save
+  fi
+else
+  echo "    This server's own firewall blocks nothing; nothing to open"
 fi
 else
   echo "==> SKIP_INSTALL=1: using the Docker already on this host; firewall untouched"
@@ -80,7 +89,7 @@ if [ "$(id -u)" -eq 0 ]; then chown -R 1000:1000 data; else chown -R 1000:1000 d
 
 echo "==> Build and start"
 docker compose up -d --build
-echo "==> Pulling models (first run downloads about 5.2 GB; this can take a while)"
+echo "==> Pulling models (first run downloads about 7.6 GB; this can take a while)"
 docker compose logs -f ollama-pull &
 LOGS=$!
 docker compose wait ollama-pull >/dev/null 2>&1 || true

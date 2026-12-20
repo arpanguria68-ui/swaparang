@@ -2344,6 +2344,11 @@ if (isDirectRun) {
   const port = Number(process.env.PORT || 8787);
   // Loopback only by default; Docker sets HOST=0.0.0.0 inside the container
   const host = process.env.HOST || "127.0.0.1";
+  // saved nowhere, every stand-in would be lost at the next restart and earlier replies could not be turned back
+  if (process.env.SWAPARANG_VAULT_PATH && !process.env.SWAPARANG_VAULT_PASSPHRASE) {
+    console.error("[swaparang] SWAPARANG_VAULT_PASSPHRASE is missing: nothing would be saved. Set it (for Docker, in .env) and start again.");
+    process.exit(1);
+  }
   const { app, gatewayStore, mcpHttp } = createApp();
   const server = app.listen(port, host, () => {
     console.log(`Swaparang Superharness listening on http://${host}:${port} (variants: /v1, /v2, /v3)`);
