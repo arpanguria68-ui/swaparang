@@ -125,8 +125,18 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
   const isToolCall = (body: unknown) =>
     (Array.isArray(body) ? body : [body]).some((m) => m && typeof m === "object" && (m as { method?: string }).method === "tools/call");
 
+  /** A tool call turned away before it ran is listed too, as the gateway lists its refusals */
+  const recordRefused = (req: Request, key: InternalKey | undefined, err: HttpError) => {
+    // no key at all is how OAuth clients start signing in; a locked-out address must not fill the disk
+    if (!isToolCall(req.body) || (!key && (err.status !== 401 || !(req.headers.authorization || req.headers["x-api-key"])))) return;
+    const call = (Array.isArray(req.body) ? req.body : [req.body]).find((m) => m?.method === "tools/call");
+    const id = randomUUID();
+    auditSink?.({ ts: new Date().toISOString(), actor: key?.owner, keyId: key?.id, id, tool: String(call?.params?.name ?? "").slice(0, 60), outcome: "refused", ms: 0, protected: {}, suppressed: 0, argsRestored: 0, guardFindings: 0, profiles: [] } as unknown as AuditRecord);
+    if (key) deps.onTrace?.(id, key.owner, { input: "(not read)", output: err.message });
+  };
+
   const handle = async (req: Request, res: Response) => {
-    let key: InternalKey;
+    let key: InternalKey | undefined;
     try {
       key = keyFrom(req);
       if (req.method === "POST" && isToolCall(req.body)) {
@@ -144,6 +154,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
         }
       }
     } catch (err) {
+      recordRefused(req, key, err as HttpError);
       return rpcError(res, err as HttpError, (req.body as { id?: unknown })?.id ?? null);
     }
     const sid = req.headers["mcp-session-id"];

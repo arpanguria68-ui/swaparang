@@ -10053,6 +10053,14 @@ test("202. An MCP call's input and output can be read back, with stand-ins only,
     assert.ok(!fs.readFileSync(path.join(dir, "mcp-audit.jsonl"), "utf8").includes("Full Name"), "the text is not written to the log");
     assert.equal((await fetch(`${base}/api/mcp/activity/${row.id}`)).status, 401);
     assert.equal((await fetch(`${base}/api/mcp/activity/nope`, { headers: { cookie: admin } })).status, 404);
+    // a call turned away before it ran is listed too; signing-in probes with no key are not
+    const rpc = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_files", arguments: {} } };
+    const knock = (headers: Record<string, string>) => fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(rpc) });
+    assert.equal((await knock({ authorization: "Bearer swp_wrong" })).status, 401);
+    assert.equal((await knock({})).status, 401);
+    const act: any = await (await fetch(`${base}/api/mcp/activity`, { headers: { cookie: admin } })).json();
+    assert.deepEqual([act.summary.total, act.summary.ok, act.summary.refused, act.summary.valuesHidden], [2, 1, 1, 2]);
+    assert.deepEqual([act.calls[0].outcome, act.calls[0].tool, act.calls[0].key], ["refused", "list_files", "no valid key"]);
   } finally {
     await client.close().catch(() => undefined);
     srv.close();

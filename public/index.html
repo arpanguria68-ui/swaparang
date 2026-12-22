@@ -203,10 +203,23 @@
           <div class="card-head">
             <div>
               <h3>MCP activity</h3>
-              <div class="subtitle">The last 100 tool calls your AI apps made through MCP. Show a call to see what the AI sent and received, with stand-ins in place of real values. That text is kept in memory until the server restarts.</div>
+              <div class="subtitle">Tool calls your AI apps made through MCP, including refused ones. Text is shown with stand-ins in place of real values and is kept in memory until the server restarts.</div>
             </div>
           </div>
-          <div id="mcpCalls"></div>
+          <div class="eval-kpis" id="mcpKpis" aria-live="polite"></div>
+          <figure class="viz">
+            <figcaption><span class="viz-title">Time per call</span><span class="viz-sub">Last 40 calls, oldest on the left</span></figcaption>
+            <div class="viz-legend" id="mcpLegend"></div>
+            <div class="viz-plot" id="mcpPlot"></div>
+          </figure>
+          <figure class="viz" style="margin-top:10px;">
+            <figcaption><span class="viz-title">By tool</span><span class="viz-sub">The last 500 calls</span></figcaption>
+            <div id="mcpByTool"></div>
+          </figure>
+          <figure class="viz" style="margin-top:10px;">
+            <figcaption><span class="viz-title">Recent calls</span><span class="viz-sub">Click a call to see what the AI sent and got back</span></figcaption>
+            <div id="mcpCalls"></div>
+          </figure>
         </div>
 
       </section>

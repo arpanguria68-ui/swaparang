@@ -625,7 +625,7 @@ export function createApp(opts?: {
   const clip = (s: string) => (s.length > 20_000 ? `${s.slice(0, 20_000)}\n[cut: ${s.length.toLocaleString("en-US")} characters in all]` : s);
   const onTrace = (id: string, owner: string, io: { input: string; output: string }) => {
     mcpTraces.set(id, { owner, input: clip(io.input), output: clip(io.output) });
-    if (mcpTraces.size > 200) mcpTraces.delete(mcpTraces.keys().next().value!);
+    if (mcpTraces.size > 500) mcpTraces.delete(mcpTraces.keys().next().value!);
   };
   mountOAuth(app, {
     store: gatewayStore,
@@ -1243,20 +1243,39 @@ export function createApp(opts?: {
     const me = userOf(res);
     const all = me.role === "admin" && req.query.all !== "0";
     const keyNames = new Map(gatewayStore.listKeys(me).map((k) => [k.id, k.name]));
-    const records = auditFile ? recentAudit(auditFile, (r) => all || r.actor === me.id) : [];
+    const records = auditFile ? recentAudit(auditFile, (r) => all || r.actor === me.id, 500) : [];
+    const hiddenIn = (r: (typeof records)[number]) => Object.values(r.protected ?? {}).reduce((a, b) => a + b, 0);
+    const times = records.filter((r) => String(r.outcome) !== "refused").map((r) => r.ms).sort((a, b) => a - b);
+    const at = (q: number) => times[Math.min(times.length - 1, Math.floor(times.length * q))] ?? 0;
+    const count = (list: typeof records, o: string) => list.filter((r) => String(r.outcome) === o).length;
+    const tools = [...new Set(records.map((r) => String(r.tool).slice(0, 60)))];
     res.json({
       scope: all ? "everyone" : "mine",
+      summary: {
+        total: records.length,
+        ok: count(records, "ok"),
+        failed: count(records, "error"),
+        blocked: count(records, "denied") + count(records, "guardrail_blocked"),
+        refused: count(records, "refused"),
+        valuesHidden: records.reduce((a, r) => a + hiddenIn(r), 0),
+        medianMs: at(0.5),
+        p95Ms: at(0.95),
+        byTool: tools.map((tool) => {
+          const rows = records.filter((r) => String(r.tool).slice(0, 60) === tool);
+          return { tool, calls: rows.length, notWorked: rows.length - count(rows, "ok"), valuesHidden: rows.reduce((a, r) => a + hiddenIn(r), 0) };
+        }).sort((a, b) => b.calls - a.calls)
+      },
       calls: records.map((r) => ({
         // set while the call's text is still in memory
         id: mcpTraces.has((r as { id?: string }).id ?? "") ? (r as { id?: string }).id : undefined,
         byType: r.protected ?? {},
         at: r.ts,
-        user: userStore.get(r.actor ?? "")?.username ?? (r.actor === me.id ? me.username : "removed user"),
-        key: keyNames.get(r.keyId ?? "") ?? "removed key",
+        user: userStore.get(r.actor ?? "")?.username ?? (r.actor === me.id ? me.username : r.actor ? "removed user" : "unknown"),
+        key: keyNames.get(r.keyId ?? "") ?? (r.keyId ? "removed key" : "no valid key"),
         tool: String(r.tool).slice(0, 60),
         outcome: r.outcome,
         ms: r.ms,
-        hidden: Object.values(r.protected ?? {}).reduce((a, b) => a + b, 0)
+        hidden: hiddenIn(r)
       }))
     });
   });

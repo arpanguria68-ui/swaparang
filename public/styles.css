@@ -554,4 +554,3 @@ body.guest #lfBadge, body.guest #lsBadge { display: none !important; }
 .data-table .ai-changed, .data-table tr:hover .ai-changed { background: var(--accent-soft); }
 #wsView h3 { margin-top: 16px; }
 .ai-was { color: var(--muted); text-decoration: line-through; font-size: 0.85em; }
-.mcp-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; background: var(--code-bg); border: 1px solid var(--border); padding: 8px; margin: 4px 0 10px; }
