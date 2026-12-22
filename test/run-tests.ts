@@ -9913,6 +9913,8 @@ test("198. Approving a request emails a one-time link; the person sets a passwor
     assert.deepEqual([person.username, person.monthlyLimit, person.invited, person.invite], ["new.person", 100, true, undefined]);
     const code = sent[0].text.match(/https:\/\/swaparang\.test\/invite#([\w-]{43})/)![1];
     assert.ok(!fs.readFileSync(path.join(dir, "u.json"), "utf8").includes(code), "only the hash is kept");
+    assert.ok((sent[0] as any).html.includes(`href="https://swaparang.test/invite#${code}"`), "the designed email carries the same link");
+    assert.ok((sent[0] as any).html.includes("100 calls a month"));
     assert.equal((await fetch(`${base}/invite`)).status, 200);
     assert.equal((await post("/api/invite/accept", { code: "wrong", password: "chosen-by-me-123" })).status, 400);
     assert.equal((await post("/api/invite/accept", { code, password: "short" })).status, 400);

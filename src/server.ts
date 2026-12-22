@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import "./legacy-names.js"; // first: old CLOAK_* settings are adopted before any module reads its own
 import { AccessRequests } from "./access-requests.js";
-import { resendFromEnv, type SendEmail } from "./email.js";
+import { inviteEmail, resendFromEnv, type SendEmail } from "./email.js";
 import { pathOrLegacy } from "./legacy-names.js";
 import { mountLegal } from "./legal.js";
 import cors from "cors";
@@ -1121,11 +1121,7 @@ export function createApp(opts?: {
     let made: ReturnType<typeof userStore.invite> | undefined;
     try {
       made = userStore.invite(request.email, signup.monthlyLimit || undefined);
-      await sendEmail!({
-        to: request.email,
-        subject: "Your Swaparang account",
-        text: `You asked for access to Swaparang, and it's ready.\n\nSet your password here (the link works once, for ${INVITE_HOURS} hours):\n${inviteBase}/invite#${made.code}\n\nYour username: ${made.username}\n\nDidn't ask for this? Ignore this email.`
-      });
+      await sendEmail!(inviteEmail({ to: request.email, base: inviteBase!, code: made.code, username: made.username, hours: INVITE_HOURS, monthlyLimit: signup.monthlyLimit || undefined }));
       accessRequests!.remove(request.id);
       res.json({ ok: true, username: made.username });
     } catch (err) {
