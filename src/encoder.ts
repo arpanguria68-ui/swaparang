@@ -628,6 +628,7 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
     (!/[@:/.\-_=]/.test(trimmedWorking) &&
       (trimmedWorking.match(/[\d०-९]/g)?.length ?? 0) < 4 &&
       !/pass|pwd|secret|credential|login|key/i.test(trimmedWorking) &&
+      !/\b(?:Ltd|LLP|Private Limited)\b/.test(trimmedWorking) && // a registered company's name
       !/[A-Za-z0-9+]{20,}/.test(trimmedWorking)) // long opaque runs may be tokens (e.g. "Bearer abc...")
   ) {
     return { working, sentinelToFake, matches, needsOpenMasq: false };

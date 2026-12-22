@@ -1092,7 +1092,7 @@ test("25. Unplaced label columns are pseudonymised by value shape; work email / 
   const st = new SwaparangState({ salt: "employer" });
   const res = await new SwaparangEngine(st).cloakTable(table);
   const col = (n: string) => res.columns.find((c) => c.name === n)!;
-  assert.equal(col("work").concept, "QuasiIdentifier", "no alias needed: decided by the values");
+  assert.equal(col("work").concept, "CompanyName", "no alias needed: decided by the values");
   assert.equal(col("work").handling, "replace");
   assert.equal(col("work email").concept, "Email");
   assert.equal(col("work phone").concept, "Phone");
@@ -10057,4 +10057,13 @@ test("202. An MCP call's input and output can be read back, with stand-ins only,
     await client.close().catch(() => undefined);
     srv.close();
   }
+});
+
+test("203. A registered company named in running text is hidden and comes back", async () => {
+  const st = new SwaparangState({ salt: "vig" });
+  const text = "She works at Sunrise Traders Pvt Ltd in accounts\nThe offer is limited\nBilled by Mehta & Sons LLP today";
+  const { cloaked } = await encodeText(text, st);
+  assert.ok(!cloaked.includes("Sunrise Traders") && !cloaked.includes("Mehta & Sons"), cloaked);
+  assert.match(cloaked, /^She works at .+ in accounts\nThe offer is limited\nBilled by .+ today$/);
+  assert.equal(decodeText(cloaked, st).restored, text);
 });
