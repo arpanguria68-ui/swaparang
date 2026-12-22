@@ -453,7 +453,7 @@ The same rules in JSON: `{"hide": ["Project Falcon", {"term": "Acme Holdings", "
 
 `swaparang-mcp` runs Swaparang as a local MCP server over stdio. It has two jobs:
 
-- **File tools.** `swaparang_file` reads a spreadsheet or text file from a folder you share and gives the model a version with fake names, emails, phones, IDs and amount ranges. `reveal_to_file` saves text the model wrote (a report, a letter, a CSV) to a local file with the real values put back. The real values are never sent to the model.
+- **File tools.** `swaparang_file` reads a spreadsheet or text file from a folder you share and gives the model a version with fake names, emails, phones and IDs; amounts stay exact. `reveal_to_file` saves text the model wrote (a report, a letter, a CSV) to a local file with the real values put back. The real values are never sent to the model.
 - **Proxy mode.** Wrap any other MCP server (a database, CRM or file server). Its tools keep their names. Before each call, Swaparang turns any fake values in the model's arguments back into real ones, so the wrapped server gets real data. Every result is checked by the guardrails (indirect prompt injection, secrets, exfiltration links) and cloaked before the model sees it. JSON rows are cloaked column by column, the same way as spreadsheets.
 
 ```powershell

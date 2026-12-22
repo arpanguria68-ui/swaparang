@@ -132,7 +132,7 @@ const LOCAL_TOOLS: Tool[] = [
     description:
       "Read a spreadsheet or text file from a folder shared with Swaparang (xlsx, csv, tsv, json, xml, sql, txt, md). " +
       "Names, emails, phones, IDs, account numbers and other personal values are replaced with consistent fakes, " +
-      "and amounts become ranges, so you can analyse the data without seeing the real values. " +
+      "while amounts stay exact so that totals and rankings are right. " +
       "The same real value always gets the same fake, so totals, joins and comparisons still work.",
     inputSchema: {
       type: "object",

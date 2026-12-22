@@ -380,8 +380,20 @@ const savedAmount = (real: string, concept: string) => concept === "StreetAddres
  * so only long numbers (accounts, phones, ID numbers: 9 digits or more) are. Not a value with layout in it
  * ("Salt Lake       Arjun Sen"), left by a table once read as plain text. Nor code, learned before it was told apart.
  */
+let headings: Set<string> | undefined;
+const headingKey = (v: string) => v.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+/**
+ * A column heading such as "City", not anybody's data. Filed once as a hidden word (a guess, forgotten as a
+ * guess at the next restart), it renamed that heading in every later sheet and the word in every sentence.
+ */
+const isPlainHeading = (real: string, concept: string): boolean => {
+  if (concept !== "QuasiIdentifier") return false;
+  headings ??= new Set(Object.entries(ontology.concepts).flatMap(([name, def]) => [name, ...def.aliases]).map(headingKey));
+  return headings.has(headingKey(real));
+};
+
 export function replayable(real: string, concept = ""): boolean {
-  if (isSpreadWord({ real, concept })) return false;
+  if (isSpreadWord({ real, concept }) || isPlainHeading(real, concept)) return false;
   if (savedAmount(real, concept)) return false;
   if (/\s{3,}|[\t\n]/.test(real) || isCodeValue(real) || isLearnedFieldName(real)) return false;
   if (/^[\d\s,.+\-/]+$/.test(real)) return real.replace(/\D/g, "").length >= 9;
@@ -806,7 +818,7 @@ async function runOpenMasqRaw(
   for (const rec of state.vault.findCandidateFakesForText(text)) {
     // it knows only Latin word ends and would replace "राम" in "रामपुर"; prepareText has done these.
     // It replaces what it knows inside a decimal too ("0.411001")
-    if (rec.handling !== "in-place" && !hasHindi(rec.real) && !isCodeValue(rec.real) && !isLearnedFieldName(rec.real) && !isSpreadWord(rec) && !savedAmount(rec.real, rec.concept) && !BARE_YEAR.test(rec.fake) && !onlyDecimals(text, rec.real)) omVault[rec.fake] = rec.real;
+    if (rec.handling !== "in-place" && !hasHindi(rec.real) && !isCodeValue(rec.real) && !isLearnedFieldName(rec.real) && !isSpreadWord(rec) && !isPlainHeading(rec.real, rec.concept) && !savedAmount(rec.real, rec.concept) && !BARE_YEAR.test(rec.fake) && !onlyDecimals(text, rec.real)) omVault[rec.fake] = rec.real;
   }
   try {
     const res = await pseudonymize(text, {
