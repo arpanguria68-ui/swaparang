@@ -2346,6 +2346,12 @@ test("48. Custom text model: spans the rules miss are cloaked; it can only add, 
   const sent = (await encodeText(money, st3)).cloaked;
   for (const s of ["Rs 48,200", "₹1.5 lakh", "12,50,000"]) assert.ok(sent.includes(s), `${s} swapped: ${sent}`);
   assert.ok(!sent.includes("42 Residency Road"), sent);
+  // a swap of an amount saved before that rule is not put back into new messages, but old replies still restore
+  const st4 = new SwaparangState({ salt: "tm-salt" });
+  const { encodeValue } = await import("../src/encoder.js");
+  const street = encodeValue("Rs 48,200", "StreetAddress", st4);
+  assert.equal((await encodeText("The refund of Rs 48,200 is due.", st4)).cloaked, "The refund of Rs 48,200 is due.");
+  assert.equal(st4.vault.getByReal("StreetAddress", "Rs 48,200")?.fake, street);
   // label mapping: only replaced types; unknown labels still cloaked
   assert.equal(conceptForLabel("PERSON"), "PersonName");
   assert.equal(conceptForLabel("organization"), "CompanyName");
