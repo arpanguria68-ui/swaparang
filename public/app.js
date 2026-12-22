@@ -1997,7 +1997,7 @@ async function loadAccessRequests() {
   const box = document.getElementById("accessRequests");
   const res = await fetch("/api/access-requests").catch(() => null);
   if (!box || !res?.ok) return;
-  const { enabled, requests } = await res.json();
+  const { enabled, emails, requests } = await res.json();
   box.hidden = !enabled;
   if (!enabled) return;
   box.innerHTML = `<h3 style="margin:18px 0 8px;">Requests for access (${requests.length})</h3>${
@@ -2005,9 +2005,9 @@ async function loadAccessRequests() {
       ? `<div class="table-wrap" style="margin-top:0;"><table class="data-table compact"><thead><tr><th>Email</th><th>What for</th><th>Asked</th><th></th></tr></thead><tbody>${requests
           .map(
             (r) =>
-              `<tr><td>${escapeHtml(r.email)}</td><td style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:180px;">${escapeHtml(r.note || "No note")}</td><td>${escapeHtml(r.at.slice(0, 10))}</td><td class="user-actions"><button class="btn small primary" data-req-add="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Create account</button> <button class="btn small" data-req-del="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Dismiss</button></td></tr>`
+              `<tr><td>${escapeHtml(r.email)}</td><td style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:180px;">${escapeHtml(r.note || "No note")}</td><td>${escapeHtml(r.at.slice(0, 10))}</td><td class="user-actions">${emails ? `<button class="btn small primary" data-req-invite="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Email invite</button> ` : ""}<button class="btn small${emails ? "" : " primary"}" data-req-add="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Create account</button> <button class="btn small" data-req-del="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Dismiss</button></td></tr>`
           )
-          .join("")}</tbody></table></div><div class="cell-sub" style="margin:8px 0 18px;">Nothing is emailed for you: send the username and temporary password yourself; they choose their own when they first sign in. Requests are deleted once answered, or after 90 days.</div>`
+          .join("")}</tbody></table></div><div class="cell-sub" style="margin:8px 0 18px;">${emails ? "Email invite sends them a link to set their own password. With Create account, you send the details yourself. " : "Nothing is emailed for you: send the username and temporary password yourself; they choose their own when they first sign in. "}Requests are deleted once answered, or after 90 days.</div>`
       : `<div class="cell-sub" style="margin-bottom:18px;">No one is waiting.</div>`
   }`;
 }
@@ -2034,7 +2034,17 @@ document.getElementById("accessRequests")?.addEventListener("click", async (e) =
   const add = e.target.closest("[data-req-add]");
   const del = e.target.closest("[data-req-del]");
   const status = document.getElementById("userStatus");
-  if (add) {
+  const invite = e.target.closest("[data-req-invite]");
+  if (invite) {
+    if (!window.confirm(`Create an account for ${invite.dataset.email} and email them the invite?`)) return;
+    invite.disabled = true;
+    status.textContent = "Sending...";
+    const res = await fetch(`/api/access-requests/${encodeURIComponent(invite.dataset.reqInvite)}/approve`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    status.textContent = res.ok ? `Invite sent to ${invite.dataset.email} (username ${data.username}).` : data.error || "That didn't work.";
+    loadAccessRequests();
+    loadUsers();
+  } else if (add) {
     ACCESS.answering = { id: add.dataset.reqAdd, email: add.dataset.email };
     const name = add.dataset.email.split("@")[0].replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 32);
     document.getElementById("newUserName").value = name.length < 3 ? `${name}-user` : name;

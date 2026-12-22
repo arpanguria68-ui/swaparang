@@ -9872,3 +9872,64 @@ test("197. A column heading saved once as a hidden word doesn't rename that head
   assert.ok(out.startsWith("City,Team"), out);
   assert.ok(out.includes(word) && !out.includes("Nightjar"), out);
 });
+
+test("198. Approving a request emails a one-time link; the person sets a password and gets the monthly allowance", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const { resendFromEnv } = await import("../src/email.js");
+  assert.equal(resendFromEnv({}), undefined);
+  assert.equal(resendFromEnv({ SWAPARANG_RESEND_API_KEY: "re_test" }), undefined, "both settings or nothing");
+  const refused = resendFromEnv({ SWAPARANG_RESEND_API_KEY: "re_test", SWAPARANG_EMAIL_FROM: "a@b.test" }, (async () => new Response('{"message":"domain not verified"}', { status: 403 })) as typeof fetch)!;
+  await assert.rejects(refused({ to: "x@y.test", subject: "s", text: "t" }), /403: domain not verified/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-inv-"));
+  const sent: Array<{ to: string; text: string }> = [];
+  let fail = true;
+  process.env.SWAPARANG_PUBLIC_URL = "https://swaparang.test";
+  process.env.SWAPARANG_SSO_MONTHLY_LIMIT = "100";
+  process.env.SWAPARANG_LANDING = "1";
+  let srv: any;
+  try {
+    const { app } = createApp({ auth: "on", salt: "t", usersPath: path.join(dir, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), guest: false, mcpHttp: false,
+      sendEmail: async (m) => { if (fail) throw new Error("Resend refused the email (500)."); sent.push(m); } });
+    srv = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const post = (url: string, body?: unknown, cookie = "") => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", cookie }, body: body ? JSON.stringify(body) : undefined });
+    const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
+    const admin = cookieOf(await post("/api/auth/setup", { username: "admin", password: "local-test-only-1" }));
+    const get = async (url: string) => (await fetch(base + url, { headers: { cookie: admin } })).json() as Promise<any>;
+    await post("/api/access-requests", { email: "new.person@example.com", note: "" });
+    const waiting = await get("/api/access-requests");
+    assert.equal(waiting.emails, true);
+    const id = waiting.requests[0].id;
+    assert.equal((await post(`/api/access-requests/${id}/approve`)).status, 401, "signed out: no invites");
+    // the email fails: no account is left behind and the request stays
+    assert.equal((await post(`/api/access-requests/${id}/approve`, {}, admin)).status, 502);
+    assert.equal((await get("/api/users")).users.length, 1);
+    assert.equal((await get("/api/access-requests")).requests.length, 1);
+    fail = false;
+    assert.equal((await post(`/api/access-requests/${id}/approve`, {}, admin)).status, 200);
+    assert.equal((await get("/api/access-requests")).requests.length, 0);
+    const person = (await get("/api/users")).users[1];
+    assert.deepEqual([person.username, person.monthlyLimit, person.invited, person.invite], ["new.person", 100, true, undefined]);
+    const code = sent[0].text.match(/https:\/\/swaparang\.test\/invite#([\w-]{43})/)![1];
+    assert.ok(!fs.readFileSync(path.join(dir, "u.json"), "utf8").includes(code), "only the hash is kept");
+    assert.equal((await fetch(`${base}/invite`)).status, 200);
+    assert.equal((await post("/api/invite/accept", { code: "wrong", password: "chosen-by-me-123" })).status, 400);
+    assert.equal((await post("/api/invite/accept", { code, password: "short" })).status, 400);
+    const done = await post("/api/invite/accept", { code, password: "chosen-by-me-123" });
+    assert.equal(done.status, 200);
+    const usage: any = await (await fetch(`${base}/api/me/usage`, { headers: { cookie: cookieOf(done) } })).json();
+    assert.equal(usage.limit, 100);
+    assert.equal((await post("/api/invite/accept", { code, password: "another-one-12345" })).status, 400, "once only");
+    assert.equal((await post("/api/auth/login", { username: "new.person", password: "chosen-by-me-123" })).status, 200);
+    // asking again from the same address gives no second account
+    await post("/api/access-requests", { email: "NEW.person@example.com", note: "" });
+    const again = (await get("/api/access-requests")).requests[0].id;
+    assert.equal((await post(`/api/access-requests/${again}/approve`, {}, admin)).status, 409);
+  } finally {
+    srv?.close();
+    delete process.env.SWAPARANG_PUBLIC_URL;
+    delete process.env.SWAPARANG_SSO_MONTHLY_LIMIT;
+    delete process.env.SWAPARANG_LANDING;
+  }
+});
