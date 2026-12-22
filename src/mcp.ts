@@ -26,7 +26,7 @@ import { classifyColumns, ontology } from "./context.js";
 import { noteOpenLabels } from "./open-labels.js";
 import { SchemaStore, schemaFingerprint } from "./schema-store.js";
 import { sampleRows } from "./stream.js";
-import { readText, ingestAnyInput, normalizeTableCells, serializeToCsv } from "./formats.js";
+import { readText, ingestAnyInput, normalizeTableCells, serializeToCsv, WorkbookError } from "./formats.js";
 import { DEFAULT_RULES, evaluateText, guardRequest, type GuardRule } from "./guardrails.js";
 import type { ColumnProfile, ColumnRule, Row, SheetTable } from "./types.js";
 
@@ -80,6 +80,8 @@ export interface SwaparangMcpOptions {
   tableSeeder?: (tables: SheetTable[], state: SwaparangState) => Promise<unknown>;
   /** each sheet or text a file read produced, next to the original: for the owner's "what the AI sees" view only */
   onPreview?: (part: PreviewPart) => void;
+  /** hosted service: name files, never the folders they are in */
+  hidePaths?: boolean;
 }
 
 export interface PreviewPart {
@@ -715,6 +717,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     }
     const unknown = (args.rules as Array<{ column: string }>).filter((r) => !tables.some((t) => t.headers.includes(r.column))).map((r) => r.column);
     if (unknown.length) lines.push(`Not found: ${unknown.join(", ")}`);
+    if ((args.rules as Array<{ action: string }>).some((r) => r.action === "keep")) lines.push("A value in a kept column that is already hidden elsewhere stays hidden.");
     lines.push(remember && opts.schemaStore ? "Saved for files with the same columns." : "Applied for this session.");
     return text(await shownLabel(lines.join("\n")));
   }
@@ -765,17 +768,18 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     for (const t of tables) {
       const done = await elicitRules(t, name, which);
       if (done !== null) {
-        lines.push(`${t.sheetName}: ${done}`);
+        lines.push(await shownLabel(`${t.sheetName}: ${done}`));
         continue;
       }
       const cols = describeColumns(t).filter((c) => which === "all" || c.certainty !== "sure");
+      const items = await Promise.all(cols.map(async (c) => `- ${await shownLabel(c.column)}: Swaparang thinks ${c.detected} (${c.certainty}), looks like ${c.looksLike.join(" | ")}`));
       lines.push(
-        `${t.sheetName}: the user's app cannot show forms. Ask the user in the chat how to treat these columns ` +
+        `${await shownLabel(t.sheetName)}: the user's app cannot show forms. Ask the user in the chat how to treat these columns ` +
           `(cloak, keep, generalise or remove), then call set_column_rules with their answers:\n` +
-          cols.map((c) => `- ${c.column}: Swaparang thinks ${c.detected} (${c.certainty}), looks like ${c.looksLike.join(" | ")}`).join("\n")
+          items.join("\n")
       );
     }
-    return text(await shownLabel(lines.join("\n\n")));
+    return text(lines.join("\n\n"));
   }
 
   /** Opened once: the file that was checked is the file that is read, also if another takes its place meanwhile */
@@ -791,6 +795,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
       const st = fs.fstatSync(fd);
       if (!st.isFile()) throw new ToolError("That path is not a file.");
       if (st.size > MAX_FILE_BYTES) throw new ToolError(`File is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+      if (st.size === 0) throw new ToolError("The file is empty.");
       return fs.readFileSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -887,7 +892,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     const dec = decodeText(args.content, state);
     fs.writeFileSync(target, dec.restored, { encoding: "utf8", flag: overwrite ? "w" : "wx" });
     stats.reveals++;
-    return text(`Saved ${target} with ${dec.restoredCount} value(s) restored. The real values are only in that file.`);
+    return text(`Saved ${opts.hidePaths ? path.basename(target) : target} with ${dec.restoredCount} value(s) restored. The real values are only in that file.`);
   }
 
   async function status(): Promise<CallToolResult> {
@@ -895,7 +900,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     return text(
       JSON.stringify(
         {
-          sharedFolders: roots,
+          sharedFolders: opts.hidePaths ? ["your files on this Swaparang"] : roots,
           protectedValues: state.vault.size(),
           wrappedServer: downstream ? downstream.getServerVersion()?.name ?? "connected" : null,
           wrappedTools: wrapped,
@@ -963,7 +968,7 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
       else if (name === "ask_column_rules") res = await askColumnRules(args);
       else res = await callDownstream(name, args);
     } catch (err) {
-      if (err instanceof ToolError) {
+      if (err instanceof ToolError || err instanceof WorkbookError) {
         outcome = err.message.startsWith("[Withheld by Swaparang guardrail") ? "guardrail_blocked" : "error";
         res = text(err.message, true);
       } else {
