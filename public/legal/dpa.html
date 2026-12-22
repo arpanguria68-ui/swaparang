@@ -37,7 +37,7 @@ settings), unless the law requires otherwise, in which case we tell you first wh
 
 <h2>4. Security</h2>
 <ul>
-<li>TLS for all traffic; only web ports exposed.</li>
+<li>TLS for all traffic. Web traffic reaches the server only through Cloudflare; server administration is by SSH, which accepts keys only, not passwords.</li>
 <li>Vaults (real value ↔ stand-in maps) and review items encrypted at rest with AES-256-GCM.</li>
 <li>Stand-ins derived with a keyed hash; credentials removed, never restored.</li>
 <li>Per-user separation of vaults and keys; per-person allowances and concurrency limits.</li>
@@ -48,8 +48,11 @@ settings), unless the law requires otherwise, in which case we tell you first wh
 <h2>5. Sub-processors</h2>
 <table>
 <tr><th>{{HOSTING}}</th><td>Hosting of the service and encrypted data</td></tr>
+<tr><th>Cloudflare</th><td>Network proxy and protection for all web traffic. It decrypts traffic, so it handles requests and
+replies with real values before they are replaced</td></tr>
 <tr><th>AI model providers you choose</th><td>Receive cloaked requests only</td></tr>
 <tr><th>Google, GitHub</th><td>Sign-in, if your users use them</td></tr>
+<tr><th>Resend</th><td>Invite email, only if we email your users an invite</td></tr>
 </table>
 <p>We will tell you at least 30 days before adding or replacing a sub-processor; you may object, and if
 we cannot resolve it you may end the service.</p>
@@ -69,7 +72,8 @@ audits, with 30 days' notice and no more than once a year unless a regulator req
 
 <h2>9. International transfers</h2>
 <p>Where data leaves the country where it was collected, we rely on a lawful transfer mechanism (for the
-EU, the Standard Contractual Clauses) and tell you where the data is hosted: {{HOSTING_REGION}}.</p>
+EU, the Standard Contractual Clauses) and tell you where the data is hosted: {{HOSTING_REGION}}. Traffic passes through Cloudflare's network,
+which may handle it outside that region.</p>
 
 <h2>Contact</h2>
 <p>{{OPERATOR}} · <a href="mailto:{{CONTACT}}">{{CONTACT}}</a></p>

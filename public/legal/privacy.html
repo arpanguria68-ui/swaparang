@@ -30,6 +30,9 @@ restored and the same value always gets the same stand-in. It is encrypted at re
 latest 500 calls across the service (time, model, status, timings, number of values replaced, and the
 newest message and reply <em>as the model saw them, with stand-ins</em>). These call records are kept in
 memory only and are gone when the service restarts.</li>
+<li><strong>MCP tool records:</strong> for each MCP tool call, who made it, the tool, the time, the outcome,
+counts of values replaced or restored, and for a file its type, size and a scrambled form of its path.
+No message or file content. These are written to disk.</li>
 <li><strong>Requests for access:</strong> the email address and note you send from the front page, encrypted
 and visible to administrators only. Used to answer you, and for nothing else.</li>
 <li><strong>Quality review (when switched on):</strong> words the detector was unsure about, values you
@@ -46,6 +49,9 @@ rely on the service as your only safeguard for data you are not allowed to share
 <h2>Who else is involved</h2>
 <ul>
 <li><strong>Hosting:</strong> {{HOSTING}}, where the service and your encrypted vault run.</li>
+<li><strong>Cloudflare</strong>, which all web traffic passes through before it reaches the service. It
+decrypts that traffic to protect and forward it, so what you send and receive, including real values
+<em>before</em> they are replaced, passes through its network, which may be outside the country of hosting.</li>
 <li><strong>AI model providers</strong> chosen by your administrator. They receive cloaked requests,
 under their own terms.</li>
 <li><strong>Google and GitHub</strong>, only if you sign in with them. They tell us your email and
@@ -64,6 +70,8 @@ invite sign-in steps. No analytics or tracking cookies.</p>
 <li>Vault: until you reset it (Reset vault) or your account is deleted.</li>
 <li>Monthly usage counts: 6 months.</li>
 <li>Requests for access: until answered, 90 days at most.</li>
+<li>MCP tool records: by size, not by date. When the record file passes 20 MB a new one is started, and
+only one earlier file is kept.</li>
 <li>Quality review items: {{REVIEW_DAYS}} days.</li>
 <li>Encrypted backups: {{BACKUP_DAYS}} days.</li>
 </ul>
@@ -76,8 +84,9 @@ regulator).</p>
 
 <h2>Security</h2>
 <p>Traffic is encrypted in transit (TLS). Vaults and review items are encrypted at rest. Stand-ins are
-derived with a keyed hash, so they reveal nothing about the real value without the key. Only the web ports
-of the server are reachable from the internet.</p>
+derived with a keyed hash, so they reveal nothing about the real value without the key. Web traffic reaches
+the server only through Cloudflare. The server is administered over SSH, which is reachable from the internet
+and accepts keys only, not passwords.</p>
 
 <h2>Changes</h2>
 <p>We will post changes here and update the date above. For a material change we will tell account
