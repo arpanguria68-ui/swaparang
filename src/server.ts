@@ -325,6 +325,7 @@ export function createApp(opts?: {
 
   // Per-owner vaults shared by the gateway and remote MCP (same fakes in both), persisted next to the main vault
   const dataDir = vaultPath ? path.dirname(vaultPath) : undefined;
+  if (dataDir) traffic.persistTo(path.join(dataDir, "gateway-counts.json"));
   const vaultPass = opts?.persistPassphrase ?? process.env.SWAPARANG_VAULT_PASSPHRASE;
   const safeOwner = (o: string) => o.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64) || "_";
   const ownerVaults = new Map<string, SwaparangState>();
@@ -1231,6 +1232,8 @@ export function createApp(opts?: {
       ...overview(traffic, {
         owner: all ? undefined : me.id,
         keys,
+        // ponytail: newest 5,000 calls (4 MB of the audit log); keep daily MCP counts if a range outgrows that
+        mcp: auditFile ? recentAudit(auditFile, (r) => all || r.actor === me.id, 5000, 4 * 1024 * 1024) : [],
         tzOffsetMin: Number(req.query.tz) || 0,
         days: Number(req.query.days) || 14,
         ownerName: (id) => (id === me.id ? me.username : userStore.get(id)?.username ?? "(removed user)")

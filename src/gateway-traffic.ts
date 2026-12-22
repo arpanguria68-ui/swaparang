@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * What the gateway saw: one record per call to /v1/chat/completions or /v1/messages, kept in memory
- * (a ring buffer, lost on restart). Text is kept only as it was sent to the provider and as it came
+ * (a ring buffer, lost on restart; only the counts behind the dashboard are saved). Text is kept only as it was sent to the provider and as it came
  * back from it, so it holds stand-ins, never the real values. Each owner sees only their own calls.
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
 import type { Request } from "express";
+import { labelFor } from "./compliance.js";
 import { mixKinds, type ContentMix } from "./content-profile.js";
 
 /** time spent in each slow step before forwarding */
@@ -39,6 +41,8 @@ export interface GatewayCall {
   blockedBy?: string;
   /** values swapped for stand-ins in this request */
   replaced: number;
+  /** different values sent as stand-ins in this request, by kind */
+  types?: Record<string, number>;
   ms: number;
   /** time spent before forwarding (checks, decision model, cloaking) */
   cloakMs?: number;
@@ -71,6 +75,7 @@ export interface CallContext {
   model?: string;
   stream?: boolean;
   replaced?: number;
+  types?: Record<string, number>;
   blockedBy?: string;
   forwardAt?: number;
   providerDoneAt?: number;
@@ -126,6 +131,7 @@ export function finishCall(ctx: CallContext, path: string, httpStatus: number): 
     error: capText(ctx.error),
     blockedBy: ctx.blockedBy,
     replaced: ctx.replaced ?? 0,
+    types: ctx.types,
     ms: now - ctx.started,
     cloakMs: ctx.forwardAt ? ctx.forwardAt - ctx.started : undefined,
     providerMs: ctx.forwardAt && ctx.providerDoneAt ? ctx.providerDoneAt - ctx.forwardAt : undefined,
@@ -243,12 +249,61 @@ const BUCKET_MS = 15 * 60_000;
 const KEEP_MS = 31 * 86_400_000;
 const DAY_MS = 86_400_000;
 
+interface Bucket {
+  at: number;
+  owner: string;
+  keyId: string;
+  n: CallCounts;
+  types?: Record<string, number>;
+}
+const bucketId = (at: number, owner: string, keyId: string) => `${at}\u0000${owner}\u0000${keyId}`;
+
+/** An MCP tool call as the audit log keeps it */
+export interface McpRecord {
+  ts: string;
+  outcome: string;
+  protected?: Record<string, number>;
+}
+
 export class GatewayTraffic {
   private calls: GatewayCall[] = [];
   /** Counters per quarter-hour, owner and key: these outlive the ring buffer (still lost on restart) */
-  private buckets = new Map<string, { at: number; owner: string; keyId: string; n: CallCounts }>();
-  readonly since = new Date().toISOString();
+  private buckets = new Map<string, Bucket>();
+  since = new Date().toISOString();
+  private file?: string;
+  private timer?: NodeJS.Timeout;
   constructor(private max = 500) {}
+
+  /** Keep the counts (never any text) in `file`, so the dashboard outlives a restart */
+  persistTo(file: string): void {
+    this.file = file;
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { since: string; buckets: Bucket[] };
+      for (const b of saved.buckets) this.buckets.set(bucketId(b.at, b.owner, b.keyId), b);
+      this.since = saved.since;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error("[swaparang] saved traffic counts not read:", (e as Error).message);
+    }
+  }
+
+  // ponytail: written at most every 2 s, so a kill loses the last 2 s of counts
+  private saveSoon() {
+    if (!this.file || this.timer) return;
+    this.timer = setTimeout(() => this.flush(), 2000);
+    this.timer.unref();
+  }
+
+  flush(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.file) return;
+    try {
+      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ since: this.since, buckets: [...this.buckets.values()] }), { mode: 0o600 });
+      fs.renameSync(`${this.file}.tmp`, this.file);
+    } catch (e) {
+      console.error("[swaparang] traffic counts not saved:", (e as Error).message);
+    }
+  }
 
   record(call: GatewayCall): GatewayCall {
     this.calls.push(call);
@@ -260,7 +315,7 @@ export class GatewayTraffic {
   private count(call: GatewayCall) {
     const t = Date.parse(call.at);
     const at = t - (t % BUCKET_MS);
-    const id = `${at}\u0000${call.owner}\u0000${call.keyId ?? ""}`;
+    const id = bucketId(at, call.owner, call.keyId ?? "");
     let b = this.buckets.get(id);
     if (!b) {
       b = { at, owner: call.owner, keyId: call.keyId ?? "", n: zero() };
@@ -272,6 +327,8 @@ export class GatewayTraffic {
     b.n[call.status === "ok" ? "ok" : call.status === "blocked" ? "blocked" : call.status === "refused" ? "refused" : "errors"]++;
     if (call.httpStatus === 503) b.n.unavailable++;
     b.n.values += call.replaced;
+    for (const [k, v] of Object.entries(call.types ?? {})) (b.types ??= {})[k] = (b.types[k] ?? 0) + v;
+    this.saveSoon();
   }
 
   /** Newest first. owner undefined: everything (admins); otherwise that owner's calls only */
@@ -289,6 +346,7 @@ export class GatewayTraffic {
   clear(owner?: string): void {
     this.calls = owner === undefined ? [] : this.calls.filter((c) => c.owner !== owner);
     for (const [k, v] of this.buckets) if (owner === undefined || v.owner === owner) this.buckets.delete(k);
+    this.saveSoon();
   }
 
   size(): number {
@@ -306,7 +364,7 @@ export interface OverviewKey {
 }
 
 export interface GatewayOverview {
-  /** counters start when the server started */
+  /** when counting began */
   since: string;
   /** minutes added to UTC to get the viewer's local time, used for "today" and the day buckets */
   tzOffsetMin: number;
@@ -316,8 +374,10 @@ export interface GatewayOverview {
   month: { month: string; calls: number; values: number };
   latency: { sample: number; medianMs: number | null; p95Ms: number | null; cloakMedianMs: number | null };
   keys: { total: number; activeWeek: number };
-  /** oldest first, one entry per local day */
-  daily: Array<CallCounts & { day: string }>;
+  /** oldest first, one entry per local day; `mcp` counts MCP tool calls, the rest is the gateway */
+  daily: Array<CallCounts & { day: string; mcp: number }>;
+  /** gateway and MCP together over the days in `daily` */
+  range: { calls: number; mcp: number; values: number; blocked: number; failed: number; types: Array<{ label: string; count: number }> };
   byKey: Array<{ id: string; name: string; prefix: string; owner: string; week: number; values: number; failed: number; month: number; lastUsedAt?: string }>;
   /** admins only */
   byOwner?: Array<{ owner: string; week: number; values: number; failed: number; keys: number }>;
@@ -326,7 +386,7 @@ export interface GatewayOverview {
 /** The numbers behind the dashboard's KPI row. Owner undefined = everyone (admins) */
 export function overview(
   traffic: GatewayTraffic,
-  opts: { owner?: string; keys: OverviewKey[]; tzOffsetMin?: number; days?: number; ownerName?: (id: string) => string; now?: number }
+  opts: { owner?: string; keys: OverviewKey[]; mcp?: McpRecord[]; tzOffsetMin?: number; days?: number; ownerName?: (id: string) => string; now?: number }
 ): GatewayOverview {
   const now = opts.now ?? Date.now();
   const tz = Math.max(-840, Math.min(840, Math.round(opts.tzOffsetMin ?? 0)));
@@ -337,20 +397,42 @@ export function overview(
   const weekStart = todayStart - 6 * DAY_MS;
   const buckets = traffic.counters({ owner: opts.owner, from: Math.min(firstDay, weekStart) });
 
-  const daily = Array.from({ length: days }, (_, i) => ({ day: new Date(firstDay + i * DAY_MS + tz * 60_000).toISOString().slice(0, 10), ...zero() }));
+  const daily = Array.from({ length: days }, (_, i) => ({ day: new Date(firstDay + i * DAY_MS + tz * 60_000).toISOString().slice(0, 10), ...zero(), mcp: 0 }));
+  const range = { mcp: 0, values: 0, blocked: 0, failed: 0 };
+  const types = new Map<string, number>();
+  const addTypes = (t: Record<string, number> | undefined) => {
+    for (const [k, v] of Object.entries(t ?? {})) types.set(labelFor(k), (types.get(labelFor(k)) ?? 0) + v);
+  };
   const today = zero();
   const week = zero();
   const perKey = new Map<string, CallCounts>();
   const perOwner = new Map<string, CallCounts>();
   for (const b of buckets) {
     const i = Math.floor((b.at - firstDay) / DAY_MS);
-    if (i >= 0 && i < days) add(daily[i], b.n);
+    if (i >= 0 && i < days) {
+      add(daily[i], b.n);
+      addTypes(b.types);
+      range.values += b.n.values;
+      range.blocked += b.n.blocked;
+      range.failed += b.n.errors + b.n.refused;
+    }
     if (b.at >= todayStart) add(today, b.n);
     if (b.at >= weekStart) {
       add(week, b.n);
       if (b.keyId) add((perKey.get(b.keyId) ?? perKey.set(b.keyId, zero()).get(b.keyId)!), b.n);
       if (b.owner) add((perOwner.get(b.owner) ?? perOwner.set(b.owner, zero()).get(b.owner)!), b.n);
     }
+  }
+
+  for (const r of opts.mcp ?? []) {
+    const i = Math.floor((Date.parse(r.ts) - firstDay) / DAY_MS);
+    if (!(i >= 0 && i < days)) continue;
+    daily[i].mcp++;
+    range.mcp++;
+    addTypes(r.protected);
+    range.values += Object.values(r.protected ?? {}).reduce((a, b) => a + b, 0);
+    if (r.outcome === "denied" || r.outcome === "guardrail_blocked") range.blocked++;
+    else if (r.outcome !== "ok") range.failed++;
   }
 
   const recent = traffic.list({ owner: opts.owner, limit: 500 }).filter((c) => c.status === "ok" && Date.parse(c.at) >= weekStart);
@@ -377,6 +459,11 @@ export function overview(
     latency: { sample: ms.length, medianMs: pct(ms, 0.5), p95Ms: pct(ms, 0.95), cloakMedianMs: pct(cloak, 0.5) },
     keys: { total: opts.keys.length, activeWeek: opts.keys.filter((k) => k.lastUsedAt && Date.parse(k.lastUsedAt) >= weekStart).length },
     daily,
+    range: {
+      ...range,
+      calls: daily.reduce((s, d) => s + d.calls, 0) + range.mcp,
+      types: [...types].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count)
+    },
     byKey: opts.keys
       .map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, owner: name(k.owner), week: perKey.get(k.id)?.calls ?? 0, values: perKey.get(k.id)?.values ?? 0, failed: failed(perKey.get(k.id)), month: used(k).calls, lastUsedAt: k.lastUsedAt }))
       .sort((a, b) => b.week - a.week || b.month - a.month),
