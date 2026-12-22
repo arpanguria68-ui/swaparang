@@ -43,3 +43,7 @@ export function logSafe(s: string, max = 300): string {
  * the whole column would silently go missing, so it gets another.
  */
 export const columnKey = (name: string): string => (name === "__proto__" ? "proto" : name);
+
+/** "Rs 48,200", "₹1.5 lakh", "48,200": money, or a number grouped in thousands. A small model reads "Rs" as a
+ * place and the address step stretches it over the amount, which then reaches the AI as a street */
+export const AMOUNT = /^(?:(?:(?:rs\.?|inr|usd|eur|gbp)(?![a-z])|[₹$€£])\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:lakhs?|crores?|million|billion|thousand))?(?:\s*\/-)?|\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?)$/i;

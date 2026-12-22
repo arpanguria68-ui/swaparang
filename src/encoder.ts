@@ -19,6 +19,7 @@ import { detectPersonNames, isKnownName, isNameStopword } from "./names.js";
 import { detectStreetAddresses } from "./addresses.js";
 import { detectPaymentAddresses, detectRegexHits, isDecimalPart, LOOPBACK, onlyDecimals, looksLikeSecret } from "./regex.js";
 import { ColumnProfile, EncodedPayload, HandlingMode, Row } from "./types.js";
+import { AMOUNT } from "./text-util.js";
 
 // v2: payload integrity is an HMAC keyed from the secret vault salt (v1 used a public key: forgeable)
 export const ENCODER_VERSION = 2;
@@ -370,6 +371,9 @@ interface PreparedText {
 const isSpreadWord = ({ real, concept }: { real: string; concept: string }): boolean =>
   IN_WORDS.has(concept) && isCommonWord(real.trim()) && (!isKnownName(real.trim()) || /^(?:march|april|may|june|august)$/i.test(real.trim()));
 
+/** An amount once saved as a street, by a model that read "Rs" as a place: no longer put back into messages */
+const savedAmount = (real: string, concept: string) => concept === "StreetAddress" && AMOUNT.test(real);
+
 /**
  * A remembered value worth replacing wherever it appears. Not a short bare number: 880000 remembered as a
  * PIN code is also a balance elsewhere (a real PIN beside its city or label is found again by its detector),
@@ -378,6 +382,7 @@ const isSpreadWord = ({ real, concept }: { real: string; concept: string }): boo
  */
 export function replayable(real: string, concept = ""): boolean {
   if (isSpreadWord({ real, concept })) return false;
+  if (savedAmount(real, concept)) return false;
   if (/\s{3,}|[\t\n]/.test(real) || isCodeValue(real) || isLearnedFieldName(real)) return false;
   if (/^[\d\s,.+\-/]+$/.test(real)) return real.replace(/\D/g, "").length >= 9;
   return true;
@@ -801,7 +806,7 @@ async function runOpenMasqRaw(
   for (const rec of state.vault.findCandidateFakesForText(text)) {
     // it knows only Latin word ends and would replace "राम" in "रामपुर"; prepareText has done these.
     // It replaces what it knows inside a decimal too ("0.411001")
-    if (rec.handling !== "in-place" && !hasHindi(rec.real) && !isCodeValue(rec.real) && !isLearnedFieldName(rec.real) && !isSpreadWord(rec) && !BARE_YEAR.test(rec.fake) && !onlyDecimals(text, rec.real)) omVault[rec.fake] = rec.real;
+    if (rec.handling !== "in-place" && !hasHindi(rec.real) && !isCodeValue(rec.real) && !isLearnedFieldName(rec.real) && !isSpreadWord(rec) && !savedAmount(rec.real, rec.concept) && !BARE_YEAR.test(rec.fake) && !onlyDecimals(text, rec.real)) omVault[rec.fake] = rec.real;
   }
   try {
     const res = await pseudonymize(text, {
