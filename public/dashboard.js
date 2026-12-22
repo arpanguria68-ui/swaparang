@@ -13,15 +13,21 @@
     // guests start at the Guidebook; everyone else at Home
     const home = document.body.classList.contains("guest") ? "guide" : "overview";
     if (!names.includes(name)) name = home;
-    const nav = document.querySelector(`.nav-item[data-view="${name}"]`);
-    if (nav?.hidden) name = home;
+    const link = document.querySelector(`[data-tab="${name}"]`) ?? document.querySelector(`.nav-item[data-view="${name}"]`);
+    if (link?.hidden) name = home;
     for (const v of views) v.hidden = v.dataset.view !== name;
     document.querySelectorAll(".nav-item").forEach((a) => {
-      const on = a.dataset.view === name;
+      const on = (a.dataset.views?.split(" ") ?? [a.dataset.view]).includes(name);
       a.classList.toggle("active", on);
       if (on) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
+    const tabs = [...$("viewTabs").querySelectorAll("a")];
+    $("viewTabs").hidden = !tabs.some((t) => t.dataset.tab === name);
+    for (const t of tabs) {
+      if (t.dataset.tab === name) t.setAttribute("aria-current", "page");
+      else t.removeAttribute("aria-current");
+    }
     const view = views.find((v) => v.dataset.view === name);
     $("viewTitle").textContent = view.dataset.title;
     $("viewSub").textContent = view.dataset.sub || "";
@@ -235,7 +241,7 @@
     if (!rows.some((r) => r.calls || r.mcp)) {
       const empty = document.createElement("div");
       empty.className = "viz-overlay";
-      empty.textContent = "No requests yet. Create a key under Keys & connections and point an app at the gateway.";
+      empty.textContent = "No requests yet. Create a key under Access and point an app at the gateway.";
       host.appendChild(empty);
     }
   }
@@ -263,7 +269,7 @@
               `<tr><td><div class="cell-main">${escapeHtml(k.name)}</div><div class="cell-sub"><code>${escapeHtml(k.prefix)}…</code></div></td>${showOwner ? `<td>${escapeHtml(k.owner)}</td>` : ""}<td class="num">${n(k.week)}</td><td class="share-cell">${share(k.week, maxK)}</td><td class="num${k.failed ? " bad-num" : ""}">${n(k.failed)}</td><td class="num">${n(k.values)}</td><td class="num">${n(k.month)}</td><td class="cell-sub">${escapeHtml(ago(k.lastUsedAt))}</td></tr>`
           )
           .join("")}</tbody></table></div>`
-      : `<div class="viz-empty">No keys yet. Create one under <a href="#gateway">Keys &amp; connections</a>.</div>`;
+      : `<div class="viz-empty">No keys yet. Create one under <a href="#gateway">Access</a>.</div>`;
     $("ovByOwnerCard").hidden = !d.byOwner;
     if (d.byOwner) {
       const maxO = Math.max(1, ...d.byOwner.map((o) => o.week));

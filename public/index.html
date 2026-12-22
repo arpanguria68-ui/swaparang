@@ -16,31 +16,15 @@
       <span class="brand-name">Privacy gateway</span>
     </div>
     <nav class="nav" aria-label="Sections">
-      <div class="nav-group guest-only" hidden>Start here</div>
-        <a class="nav-item guest-only" href="#guide" data-view="guide" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9l3 3v11H4zM7 8h6M7 11h6M7 14h4"/></svg><span>Guidebook</span></a>
-      <div class="nav-group not-guest">Monitor</div>
-        <a class="nav-item not-guest" href="#overview" data-view="overview"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z"/></svg><span>Home</span></a>
-        <a class="nav-item not-guest" href="#traffic" data-view="traffic"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14l4-5 4 3 4-6 4 4"/></svg><span>Traffic</span></a>
-      <div class="nav-group">Configure</div>
-        <a class="nav-item not-guest" href="#gateway" data-view="gateway"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 11a3 3 0 1 1 2.8-4H18v3h-2v2h-3v-2h-2.2A3 3 0 0 1 8 11z"/></svg><span>Keys &amp; connections</span></a>
-        <a class="nav-item" href="#guardrails" data-view="guardrails"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V5z"/></svg><span>Guardrails</span></a>
-        <a class="nav-item" href="#words" data-view="words"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h7"/></svg><span>Hidden words</span></a>
-      <div class="nav-group">Tools</div>
-        <a class="nav-item" href="#playground" data-view="playground"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z"/></svg><span>Playground</span></a>
-        <a class="nav-item" href="#review" data-view="review" id="navReview" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H8l-4 3zM7 8h6M7 10.5h4"/></svg><span>Review queue</span></a>
-        <a class="nav-item not-guest" href="#evaluation" data-view="evaluation"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V9M8 17V4M13 17v-6M18 17V7"/></svg><span>Evaluation</span></a>
-      <div class="nav-group guest-only" hidden>You</div>
-        <a class="nav-item guest-only" href="#settings" data-view="settings" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M4.3 15.7l2.1-2.1M13.6 6.4l2.1-2.1"/></svg><span>Settings</span></a>
-      <div class="nav-group" id="navAccountGroup" hidden>Account</div>
-        <a class="nav-item" href="#account" data-view="account" id="navAccount" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 18c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/></svg><span>Users &amp; account</span></a>
+      <a class="nav-item guest-only" href="#guide" data-view="guide" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9l3 3v11H4zM7 8h6M7 11h6M7 14h4"/></svg><span>Guidebook</span></a>
+      <a class="nav-item not-guest" href="#overview" data-view="overview"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z"/></svg><span>Home</span></a>
+      <a class="nav-item not-guest" href="#traffic" data-view="traffic"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14l4-5 4 3 4-6 4 4"/></svg><span>Activity</span></a>
+      <a class="nav-item" href="#guardrails" data-view="guardrails" data-views="guardrails words review playground evaluation"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V5z"/></svg><span>Protection</span></a>
+      <a class="nav-item not-guest" href="#gateway" data-view="gateway"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 11a3 3 0 1 1 2.8-4H18v3h-2v2h-3v-2h-2.2A3 3 0 0 1 8 11z"/></svg><span>Access</span></a>
+      <a class="nav-item not-guest" href="#account" data-view="account"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h9M16 6h1M3 14h1M8 14h9M14 4v4M6 12v4"/></svg><span>Settings</span></a>
+      <a class="nav-item guest-only" href="#settings" data-view="settings" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M4.3 15.7l2.1-2.1M13.6 6.4l2.1-2.1"/></svg><span>Settings</span></a>
     </nav>
     <div class="sidebar-foot">
-      <div class="status-list">
-        <span id="vaultBadge" class="badge">Vault: 0 keys</span>
-        <span id="lmBadge" class="badge muted">Local models: checking…</span>
-        <span id="lfBadge" class="badge muted">Langfuse: off</span>
-        <span id="lsBadge" class="badge muted">LangSmith: off</span>
-      </div>
       <div class="legal">Free software under the <a href="/LICENSE">GNU AGPL-3.0</a> · <a href="/source">Source code</a></div>
     </div>
   </aside>
@@ -53,7 +37,6 @@
         <p id="viewSub" class="subtitle"></p>
       </div>
       <div class="top-actions">
-        <button id="clearVaultBtn" class="btn danger" hidden>Clear Vault + Caches</button>
         <button class="icon-btn" id="themeBtn" aria-label="Switch colour theme" title="Theme: system"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 0 14V3z" class="fill"/><circle cx="10" cy="10" r="7"/></svg></button>
         <span id="guestBudget" class="badge guest-budget" hidden title="Guest budget left"></span>
         <button id="guestSignIn" class="btn primary" hidden>Sign in</button>
@@ -62,6 +45,13 @@
       </div>
     </header>
 
+    <nav class="view-tabs" id="viewTabs" aria-label="Protection" hidden>
+      <a href="#guardrails" data-tab="guardrails">Guardrails</a>
+      <a href="#words" data-tab="words">Hidden words</a>
+      <a href="#review" data-tab="review" id="navReview" hidden><span>Review queue</span></a>
+      <a href="#playground" data-tab="playground">Playground</a>
+      <a href="#evaluation" data-tab="evaluation" class="not-guest">Evaluation</a>
+    </nav>
     <main class="views">
       <section class="view" data-view="guide" data-title="Guidebook" data-sub="Try Swaparang without an account: what each page does, and what it costs." hidden>
         <div class="card guide-hero">
@@ -180,7 +170,7 @@
         </details>
       </section>
 
-      <section class="view" data-view="traffic" data-title="Traffic" data-sub="Gateway calls as the AI service saw them, and MCP tool calls.">
+      <section class="view" data-view="traffic" data-title="Activity" data-sub="Gateway calls as the AI service saw them, and MCP tool calls.">
         <div class="card eval-card" id="trafficCard">
           <div class="card-head">
             <div>
@@ -245,7 +235,7 @@
 
       </section>
 
-      <section class="view" data-view="gateway" data-title="Keys &amp; connections" data-sub="AI services your apps reach through Swaparang, and the keys they use.">
+      <section class="view" data-view="gateway" data-title="Access" data-sub="AI services your apps reach through Swaparang, and the keys they use.">
         <div class="narrow">
           <div class="card" id="myUsageCard" hidden>
             <div class="card-head">
@@ -991,7 +981,7 @@
         </div>
       </section>
 
-      <section class="view" data-view="account" data-title="Users &amp; account" data-sub="Who can sign in, and how you sign in.">
+      <section class="view" data-view="account" data-title="Settings" data-sub="Accounts, your sign-in, and this server.">
         <div class="narrow">
           <div class="card" id="accountCard" hidden>
             <div class="card-head">
@@ -1080,6 +1070,17 @@
               </div>
               <div id="tsStatus" class="guard-status" role="status"></div>
             </details>
+          </div>
+          <div class="card" id="serverCard">
+            <h3>Status</h3>
+            <div class="status-list">
+              <span id="vaultBadge" class="badge">Vault: 0 keys</span>
+              <span id="lmBadge" class="badge muted">Local models: checking…</span>
+              <span id="lfBadge" class="badge muted">Langfuse: off</span>
+              <span id="lsBadge" class="badge muted">LangSmith: off</span>
+            </div>
+            <p class="muted">Clearing removes the stand-ins remembered for your account. Replies still waiting on them can't be turned back.</p>
+            <button id="clearVaultBtn" class="btn danger" hidden>Clear Vault + Caches</button>
           </div>
         </div>
       </section>

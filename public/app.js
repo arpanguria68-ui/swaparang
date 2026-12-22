@@ -1940,10 +1940,6 @@ function renderAccount(user) {
   document.getElementById("clearVaultBtn").hidden = !user; // clears only this account's own vault
   const card = document.getElementById("accountCard");
   if (card) card.hidden = !user || user.id === "local";
-  for (const id of ["navAccount", "navAccountGroup"]) {
-    const el = document.getElementById(id);
-    if (el) el.hidden = !user || user.id === "local";
-  }
   document.dispatchEvent(new CustomEvent("swaparang:user", { detail: user }));
   const admin = document.getElementById("usersAdmin");
   if (admin) admin.hidden = !isAdmin;
@@ -2941,7 +2937,7 @@ async function loadMcpActivity() {
       </details>`;
         })
         .join("")
-    : `<div class="viz-empty">No MCP calls yet. Connect an app under Keys &amp; connections.</div>`;
+    : `<div class="viz-empty">No MCP calls yet. Connect an app under Access.</div>`;
   el.querySelectorAll("details.traffic-row").forEach((d) =>
     d.addEventListener("toggle", async () => {
       const { row, id } = d.dataset;
