@@ -9837,6 +9837,10 @@ test("196. MCP files can be added and fetched with the web sign-in, and a key of
   try {
     const admin = await signIn("/api/auth/setup", "admin");
     const form = () => { const fd = new FormData(); fd.append("file", new Blob(["a,b\n1,2\n"]), "plan.csv"); return fd; };
+    // a release must be seen at once: scripts are checked every visit, and an unchanged one costs a 304
+    const script = await fetch(`${base}/app.js`);
+    assert.equal(script.headers.get("cache-control"), "private, no-cache");
+    assert.equal((await fetch(`${base}/app.js`, { headers: { "if-none-match": script.headers.get("etag")!, "cache-control": "max-age=0" } })).status, 304);
     assert.equal((await fetch(`${base}/api/workspace/files`)).status, 401);
     assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", body: form() })).status, 401);
     assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", headers: { cookie: admin, origin: "https://evil.example" }, body: form() })).status, 403);
