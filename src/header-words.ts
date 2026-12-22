@@ -73,6 +73,12 @@ const FIELD_OTHERS = new Set(
 const DATE_PATTERN = /^(?:Y{2,4}|M{1,4}|D{1,4}|H{1,2}|S{1,3})(?:[-/:. T]{1,2}(?:Y{2,4}|M{1,4}|D{1,4}|H{1,2}|S{1,3})){0,6}$/;
 const JOINED = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$|^[a-z]+(?:[A-Z][a-z0-9]+)+$/;
 
+/** "Full Name", "Email", "City": every word is one a column is named with, so the line is a heading and not a value */
+export function isColumnHeading(line: string): boolean {
+  const ws = headerWords(line);
+  return ws.length > 0 && ws.length <= 5 && ws.some(isFieldNoun) && ws.every((w) => isFieldNoun(w) || FIELD_OTHERS.has(w));
+}
+
 const asked = new Set<string>();
 /** A word the rules file says to hide: hidden, also when it reads like a field's name */
 export function noteHidden(term: string): void {
