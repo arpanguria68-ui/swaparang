@@ -227,6 +227,10 @@ export function textModelFromEnv(env = process.env): TextModelConfig | undefined
 
 const STOP = new Set(["i", "me", "you", "we", "he", "she", "they", "it", "user", "customer", "client", "patient", "doctor", "sir", "madam", "team", "manager", "admin", "support", "assistant"]);
 
+/** "Rs 48,200", "₹1.5 lakh", "48,200": money, or a number grouped in thousands. A small model reads "Rs" as a
+ * place and the address step stretches it over the amount, which then reaches the AI as a street */
+const AMOUNT = /^(?:(?:(?:rs\.?|inr|usd|eur|gbp)(?![a-z])|[₹$€£])\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:lakhs?|crores?|million|billion|thousand))?(?:\s*\/-)?|\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?)$/i;
+
 /** A span worth cloaking: in the text verbatim, not a placeholder or an existing fake, not a common word */
 function usable(span: string, outside: string, numbers: string[], state: SwaparangState): boolean {
   const s = span.trim();
@@ -311,6 +315,7 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
           if (i % 25 === 24) await breathe();
           const s = sp.text.trim();
           if (!usable(s, outside, numbers, state)) continue;
+          if (!sp.phrase && AMOUNT.test(s)) continue; // the data owner's own hidden words still apply
           const concept = conceptForLabel(sp.label);
           const known = state.vault.getByReal(concept, s);
           // an admin's phrase with other spacing (a line break in it): the vault finds a value only as it was

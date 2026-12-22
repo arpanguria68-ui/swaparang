@@ -2339,6 +2339,13 @@ test("48. Custom text model: spans the rules miss are cloaked; it can only add, 
   await textModelSeeder(async () => [])([text], st2);
   assert.ok(!(await encodeText(text, st2)).cloaked.includes("zoe.al@example.se"));
 
+  // money is never swapped on a model's say-so (a model called "Rs" an address and the amount became a street)
+  const money = "The refund of Rs 48,200 and ₹1.5 lakh, or 12,50,000, goes to 42 Residency Road.";
+  const st3 = new SwaparangState({ salt: "tm-salt" });
+  await textModelSeeder(async () => ["Rs 48,200", "₹1.5 lakh", "12,50,000", "42 Residency Road"].map((text) => ({ text, label: "ADDRESS" })))([money], st3);
+  const sent = (await encodeText(money, st3)).cloaked;
+  for (const s of ["Rs 48,200", "₹1.5 lakh", "12,50,000"]) assert.ok(sent.includes(s), `${s} swapped: ${sent}`);
+  assert.ok(!sent.includes("42 Residency Road"), sent);
   // label mapping: only replaced types; unknown labels still cloaked
   assert.equal(conceptForLabel("PERSON"), "PersonName");
   assert.equal(conceptForLabel("organization"), "CompanyName");
