@@ -137,6 +137,15 @@ function newestUserIndex(messages: ChatMessage[]): number {
   return newestTypedUserIndex(messages, (m) => m?.role, textsOf);
 }
 
+/** Different values sent as stand-ins, counted by kind (no values kept) */
+function kindsIn(state: SwaparangState, sent: string): Record<string, number> {
+  const kinds: Record<string, number> = {};
+  for (const r of state.vault.findCandidateFakesForText(sent)) {
+    if (sent.includes(r.fake)) kinds[r.concept] = (kinds[r.concept] ?? 0) + 1;
+  }
+  return kinds;
+}
+
 /** The person's newest message's text (after cloaking: what the provider receives) */
 function lastUserText(messages: ChatMessage[]): string {
   const i = newestUserIndex(messages);
@@ -658,6 +667,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
         call.stream = stream;
         call.sent = lastUserText(messages);
         call.replaced = replaced;
+        if (replaced) call.types = kindsIn(state, JSON.stringify(outBody.messages));
         call.forwardAt = Date.now();
       }
       const abort = new AbortController();

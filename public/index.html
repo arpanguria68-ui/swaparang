@@ -19,7 +19,7 @@
       <div class="nav-group guest-only" hidden>Start here</div>
         <a class="nav-item guest-only" href="#guide" data-view="guide" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9l3 3v11H4zM7 8h6M7 11h6M7 14h4"/></svg><span>Guidebook</span></a>
       <div class="nav-group not-guest">Monitor</div>
-        <a class="nav-item not-guest" href="#overview" data-view="overview"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z"/></svg><span>Overview</span></a>
+        <a class="nav-item not-guest" href="#overview" data-view="overview"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z"/></svg><span>Home</span></a>
         <a class="nav-item not-guest" href="#traffic" data-view="traffic"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14l4-5 4 3 4-6 4 4"/></svg><span>Traffic</span></a>
       <div class="nav-group">Configure</div>
         <a class="nav-item not-guest" href="#gateway" data-view="gateway"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 11a3 3 0 1 1 2.8-4H18v3h-2v2h-3v-2h-2.2A3 3 0 0 1 8 11z"/></svg><span>Keys &amp; connections</span></a>
@@ -49,7 +49,7 @@
     <header class="topbar">
       <button class="icon-btn nav-toggle" id="navToggle" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
       <div class="page-title">
-        <h1 id="viewTitle">Overview</h1>
+        <h1 id="viewTitle">Home</h1>
         <p id="viewSub" class="subtitle"></p>
       </div>
       <div class="top-actions">
@@ -128,36 +128,56 @@
           <p><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
         </div>
       </section>
-      <section class="view" data-view="overview" data-title="Overview" data-sub="How the gateway is doing: requests, values cloaked, blocks, errors and speed.">
+      <section class="view" data-view="overview" data-title="Home" data-sub="What was protected, and what needs you.">
         <div class="ov-toolbar">
           <div class="seg" id="ovScope" role="group" aria-label="Whose traffic" hidden>
             <button type="button" data-scope="all" aria-pressed="true">Everyone</button>
             <button type="button" data-scope="mine" aria-pressed="false">Only mine</button>
           </div>
           <span class="subtitle" id="ovSince"></span>
+          <select id="ovDays" aria-label="Period">
+            <option value="7" selected>Last 7 days</option>
+            <option value="14">Last 14 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
           <button id="ovRefreshBtn" class="btn small">Refresh</button>
+          <button id="ovReportBtn" class="btn small primary" type="button">Download report</button>
         </div>
-        <div class="kpi-row" id="ovKpis" aria-live="polite"><div class="viz-empty">Loading…</div></div>
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3>Requests per day</h3>
-              <div class="subtitle" id="ovTrendSub">Last 14 days, your local time</div>
-            </div>
-            <div class="viz-legend" id="ovTrendLegend"></div>
-          </div>
-          <div class="viz-plot" id="ovTrend"></div>
+        <div class="card" id="ovNeedsCard" hidden>
+          <h3>Needs you</h3>
+          <div id="ovNeeds"></div>
         </div>
+        <div class="kpi-row ov-kpis" id="ovKpis" aria-live="polite"><div class="viz-empty">Loading…</div></div>
         <div class="grid-2 ov-tables">
           <div class="card">
-            <div class="card-head"><div><h3>By key</h3><div class="subtitle">Last 7 days. Month to date comes from the counters saved with each key.</div></div></div>
-            <div id="ovByKey"></div>
+            <div class="card-head">
+              <h3>Requests per day</h3>
+              <div class="viz-legend" id="ovTrendLegend"></div>
+            </div>
+            <div class="viz-plot" id="ovTrend"></div>
           </div>
-          <div class="card" id="ovByOwnerCard" hidden>
-            <div class="card-head"><div><h3>By user</h3><div class="subtitle">Last 7 days, everyone's keys</div></div></div>
-            <div id="ovByOwner"></div>
+          <div class="card">
+            <div class="card-head"><div><h3>What was hidden</h3><div class="subtitle">Different values per request, added up</div></div></div>
+            <div id="ovTypes"></div>
           </div>
         </div>
+        <div class="card">
+          <div class="card-head"><h3>Latest activity</h3><a href="#traffic">See all</a></div>
+          <div id="ovLatest"></div>
+        </div>
+        <details class="ov-more">
+          <summary>By key and user, last 7 days</summary>
+          <div class="grid-2 ov-tables">
+            <div class="card">
+              <div class="card-head"><h3>By key</h3></div>
+              <div id="ovByKey"></div>
+            </div>
+            <div class="card" id="ovByOwnerCard" hidden>
+              <div class="card-head"><h3>By user</h3></div>
+              <div id="ovByOwner"></div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <section class="view" data-view="traffic" data-title="Traffic" data-sub="Gateway calls as the AI service saw them, and MCP tool calls.">

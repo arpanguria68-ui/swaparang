@@ -10126,3 +10126,29 @@ test("205. A one-column CSV is a table when it has a heading; a bare list stays 
   const out = await new SwaparangEngine(new SwaparangState({ salt: "one" })).cloakTable(table);
   assert.notEqual(out.cloakedRows[0]["Full Name"], "Kavita Menon");
 });
+
+test("206. Home page counts: saved counts survive a restart, and MCP calls and hidden kinds are added in", async () => {
+  const { GatewayTraffic, overview } = await import("../src/gateway-traffic.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swp-counts-"));
+  const file = path.join(dir, "gateway-counts.json");
+  const now = Date.parse("2026-10-20T12:00:00Z");
+  const call = { id: "1", at: new Date(Date.now()).toISOString(), api: "openai", path: "/v1/chat/completions", owner: "u1", keyId: "k1", stream: false, status: "ok", httpStatus: 200, replaced: 3, types: { Email: 2 }, ms: 5, sent: "stand-in text" } as const;
+  const first = new GatewayTraffic();
+  first.persistTo(file);
+  first.record({ ...call });
+  first.flush();
+  assert.ok(!fs.readFileSync(file, "utf8").includes("stand-in text"), "counts only, never text");
+
+  const second = new GatewayTraffic();
+  second.persistTo(file);
+  const o = overview(second, { keys: [], mcp: [{ ts: call.at, outcome: "ok", protected: { Email: 1 } }, { ts: call.at, outcome: "denied" }, { ts: new Date(now - 90 * 86_400_000).toISOString(), outcome: "ok" }], days: 7 });
+  assert.equal(o.range.calls, 3);
+  assert.equal(o.range.mcp, 2);
+  assert.equal(o.range.values, 4);
+  assert.equal(o.range.blocked, 1);
+  assert.deepEqual(o.range.types.map((t) => t.count), [3]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
