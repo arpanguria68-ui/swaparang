@@ -9825,3 +9825,33 @@ test("195. Testing a connection says if it works, what is wrong, and what is lef
     up.close();
   }
 });
+
+test("196. MCP files can be added and fetched with the web sign-in, and a key of the same person sees them", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-ws-"));
+  const { app } = createApp({ auth: "required", salt: "t", usersPath: path.join(dir, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), workspaceDir: path.join(dir, "ws"), guest: false });
+  const srv: any = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const json = { "content-type": "application/json" };
+  const signIn = async (url: string, username: string) => ((await fetch(base + url, { method: "POST", headers: json, body: JSON.stringify({ username, password: "local-test-only-1" }) })).headers.get("set-cookie") ?? "").split(";")[0];
+  try {
+    const admin = await signIn("/api/auth/setup", "admin");
+    const form = () => { const fd = new FormData(); fd.append("file", new Blob(["a,b\n1,2\n"]), "plan.csv"); return fd; };
+    assert.equal((await fetch(`${base}/api/workspace/files`)).status, 401);
+    assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", body: form() })).status, 401);
+    assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", headers: { cookie: admin, origin: "https://evil.example" }, body: form() })).status, 403);
+    assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", headers: { cookie: admin }, body: form() })).status, 200);
+    const key: any = await (await fetch(`${base}/api/gateway/connections`, { method: "POST", headers: { ...json, cookie: admin }, body: JSON.stringify({ kind: "custom", name: "L", baseUrl: "http://127.0.0.1:9/v1", defaultModel: "m" }) })).json()
+      .then(async (c: any) => (await fetch(`${base}/api/gateway/keys`, { method: "POST", headers: { ...json, cookie: admin }, body: JSON.stringify({ name: "k", connectionId: c.connection.id }) })).json());
+    const viaKey: any = await (await fetch(`${base}/v1/workspace/files`, { headers: { authorization: `Bearer ${key.secret}` } })).json();
+    assert.deepEqual(viaKey.files.map((f: any) => f.name), ["plan.csv"]);
+    assert.equal(await (await fetch(`${base}/api/workspace/files/plan.csv`, { headers: { cookie: admin } })).text(), "a,b\n1,2\n");
+    await fetch(`${base}/api/users`, { method: "POST", headers: { ...json, cookie: admin }, body: JSON.stringify({ username: "priya", password: "local-test-only-1", role: "user" }) });
+    const other = await signIn("/api/auth/login", "priya");
+    // a new user must choose a password first; either way the admin's file is not theirs
+    assert.notEqual((await fetch(`${base}/api/workspace/files/plan.csv`, { headers: { cookie: other } })).status, 200);
+    assert.equal((await fetch(`${base}/api/workspace/files/plan.csv`, { method: "DELETE", headers: { cookie: admin } })).status, 200);
+  } finally {
+    srv.close();
+  }
+});

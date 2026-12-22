@@ -321,6 +321,16 @@
             </div>
             <div id="gwStatus" class="guard-status" role="status"></div>
           </div>
+
+          <div class="card" id="wsCard">
+            <div class="card-head"><h2>Files for your AI apps (MCP)</h2></div>
+            <div class="subtitle">Upload a spreadsheet or text file here, then ask your AI app about it by name. Personal details are swapped for stand-ins before it sees them. Results it saves with the real values appear in this list for you to download.</div>
+            <label class="field-label" for="wsFile">Add a file (up to 50 MB; a file with the same name is replaced)</label>
+            <input id="wsFile" type="file" accept=".xlsx,.csv,.tsv,.json,.xml,.sql,.txt,.md" />
+            <div id="wsList"></div>
+            <div class="btn-row"><button type="button" id="wsRefresh" class="btn small">Refresh</button></div>
+            <div id="wsStatus" class="guard-status" role="status"></div>
+          </div>
         </div>
       </section>
 

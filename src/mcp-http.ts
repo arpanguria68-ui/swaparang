@@ -65,7 +65,7 @@ class HttpError extends Error {
 const MAX_UPLOAD = 50 * 1024 * 1024;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,119}$/;
 
-export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () => number; close: () => Promise<void> } {
+export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () => number; close: () => Promise<void>; mountFiles: (prefix: string, ownerOf: (req: Request, res: Response) => string) => void } {
   const { store } = deps;
   const sessions = new Map<string, { transport: StreamableHTTPServerTransport; keyId: string; lastSeen: number }>();
   const throttle = new LoginThrottle();
@@ -193,15 +193,6 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
 
   // ------------------------------------------------------------- workspace files
 
-  const fileRoute = (fn: (key: InternalKey, dir: string, req: Request, res: Response) => void | Promise<void>) => async (req: Request, res: Response) => {
-    try {
-      const key = keyFrom(req);
-      await fn(key, workspaceOf(key.owner), req, res);
-    } catch (err) {
-      const e = err instanceof HttpError ? err : new HttpError(400, (err as Error).message);
-      res.status(e.status).json({ error: { message: e.message } });
-    }
-  };
   const safeName = (raw: unknown) => {
     const name = path.basename(String(raw ?? "")).trim();
     if (!SAFE_NAME.test(name)) throw new HttpError(400, "File names may use letters, digits, spaces and . _ ( ) - (up to 120 characters).");
@@ -214,8 +205,17 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
     });
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD, files: 1, fields: 0 } }).single("file");
 
-  for (const prefix of ["/v1", "/openai/v1"]) {
-    app.get(`${prefix}/workspace/files`, fileRoute((_k, dir, _req, res) => {
+  /** `ownerOf` says whose workspace a request is for: the key's owner, or the signed-in person */
+  const mountFiles = (prefix: string, ownerOf: (req: Request, res: Response) => string) => {
+    const fileRoute = (fn: (dir: string, req: Request, res: Response) => void) => (req: Request, res: Response) => {
+      try {
+        fn(workspaceOf(ownerOf(req, res)), req, res);
+      } catch (err) {
+        const e = err instanceof HttpError ? err : new HttpError(400, (err as Error).message);
+        res.status(e.status).json({ error: { message: e.message } });
+      }
+    };
+    app.get(`${prefix}/workspace/files`, fileRoute((dir, _req, res) => {
       const files = listDir(dir);
       res.json({ files, usedBytes: files.reduce((a, f) => a + f.bytes, 0), quotaBytes: quota });
     }));
@@ -224,7 +224,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
         if (err) return res.status(413).json({ error: { message: `Upload failed: ${(err as Error).message} (max ${MAX_UPLOAD / 1024 / 1024} MB)` } });
         next();
       });
-    }, fileRoute((_k, dir, req, res) => {
+    }, fileRoute((dir, req, res) => {
       const file = (req as Request & { file?: { originalname: string; buffer: Buffer } }).file;
       if (!file) throw new HttpError(400, 'Send the file as multipart form field "file".');
       const name = safeName(req.query.name ?? file.originalname);
@@ -233,21 +233,22 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
       fs.writeFileSync(path.join(dir, name), file.buffer, { mode: 0o600 });
       res.json({ name, bytes: file.buffer.length });
     }));
-    app.get(`${prefix}/workspace/files/:name`, fileRoute((_k, dir, req, res) => {
+    app.get(`${prefix}/workspace/files/:name`, fileRoute((dir, req, res) => {
       const name = safeName(req.params.name);
       const p = path.join(dir, name);
       if (!fs.existsSync(p)) throw new HttpError(404, "No such file.");
       res.setHeader("cache-control", "no-store");
       res.download(p, name);
     }));
-    app.delete(`${prefix}/workspace/files/:name`, fileRoute((_k, dir, req, res) => {
+    app.delete(`${prefix}/workspace/files/:name`, fileRoute((dir, req, res) => {
       const name = safeName(req.params.name);
       const p = path.join(dir, name);
       if (!fs.existsSync(p)) throw new HttpError(404, "No such file.");
       fs.unlinkSync(p);
       res.json({ ok: true });
     }));
-  }
+  };
+  for (const prefix of ["/v1", "/openai/v1"]) mountFiles(prefix, (req) => keyFrom(req).owner);
 
   const idleMs = deps.idleMs ?? 30 * 60_000;
   const sweeper = setInterval(() => {
@@ -258,6 +259,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
 
   return {
     sessions: () => sessions.size,
+    mountFiles,
     close: async () => {
       clearInterval(sweeper);
       await Promise.all([...sessions.values()].map((s) => s.transport.close().catch(() => undefined)));

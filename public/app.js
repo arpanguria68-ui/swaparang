@@ -2300,7 +2300,46 @@ async function loadMyUsage() {
   }
 }
 
+/** The MCP workspace of the signed-in person: add files for the AI, fetch what it saved */
+async function loadFiles() {
+  const res = await fetch("/api/workspace/files");
+  document.getElementById("wsCard").hidden = !res.ok;
+  if (!res.ok) return;
+  const { files } = await res.json();
+  document.getElementById("wsList").innerHTML = files.length
+    ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>File</th><th class="num">Size</th><th>Changed</th><th></th></tr></thead><tbody>${files
+        .map((f) => `<tr><td>${escapeHtml(f.name)}</td><td class="num">${Math.max(1, Math.round(f.bytes / 1024)).toLocaleString()} KB</td><td>${escapeHtml(new Date(f.modified).toLocaleString())}</td><td><a class="btn small" href="/api/workspace/files/${encodeURIComponent(f.name)}" download>Download</a> <button type="button" class="btn small" data-wsdel="${escapeHtml(f.name)}">Delete</button></td></tr>`)
+        .join("")}</tbody></table></div>`
+    : `<p class="subtitle">No files yet.</p>`;
+}
+const wsSay = (text, kind) => {
+  const el = document.getElementById("wsStatus");
+  el.textContent = text;
+  el.className = `guard-status ${kind || ""}`;
+};
+document.getElementById("wsFile")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  wsSay(`Uploading ${file.name}...`);
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch("/api/workspace/files", { method: "POST", body: fd });
+  const data = await res.json().catch(() => ({}));
+  wsSay(res.ok ? `Added ${data.name}. Ask your AI app to read it by that name.` : data.error?.message || "Upload failed.", res.ok ? "ok" : "error");
+  e.target.value = "";
+  loadFiles();
+});
+document.getElementById("wsList")?.addEventListener("click", async (e) => {
+  const name = e.target.closest("[data-wsdel]")?.dataset.wsdel;
+  if (!name || !confirm(`Delete ${name}? This cannot be undone.`)) return;
+  const res = await fetch(`/api/workspace/files/${encodeURIComponent(name)}`, { method: "DELETE" });
+  wsSay(res.ok ? `Deleted ${name}.` : "Could not delete it.", res.ok ? "ok" : "error");
+  loadFiles();
+});
+document.getElementById("wsRefresh")?.addEventListener("click", () => loadFiles());
+
 async function loadGateway() {
+  loadFiles();
   loadMyUsage();
   const res = await fetch("/api/gateway");
   if (!res.ok) return;

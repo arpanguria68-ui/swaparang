@@ -889,6 +889,9 @@ export function createApp(opts?: {
     next();
   });
 
+  // the MCP workspace from the web app: the same files a key sees, behind the sign-in above
+  mcpHttp?.mountFiles("/api", (_req, res) => userOf(res).id);
+
   // A guest's budget and sandbox
   app.get("/api/guest", (_req, res) => {
     const g = guestOf(res);
