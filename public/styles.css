@@ -547,3 +547,10 @@ body.guest #lfBadge, body.guest #lsBadge { display: none !important; }
 .turnstile-overlay .auth-card:focus { outline: none; }
 /* the widget needs 300px: on narrow phones the card gives up some padding */
 @media (max-width: 400px) { .turnstile-overlay { padding: 8px; } .turnstile-overlay .auth-card { padding: 20px 16px; } }
+
+/* Files for your AI apps: original against what the AI sees */
+.ai-scroll { max-height: 420px; overflow: auto; }
+.ai-scroll td { vertical-align: top; min-width: 90px; }
+.data-table .ai-changed, .data-table tr:hover .ai-changed { background: var(--accent-soft); }
+#wsView h3 { margin-top: 16px; }
+.ai-was { color: var(--muted); text-decoration: line-through; font-size: 0.85em; }

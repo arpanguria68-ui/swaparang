@@ -2318,7 +2318,7 @@ async function loadFiles() {
   const { files } = await res.json();
   document.getElementById("wsList").innerHTML = files.length
     ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>File</th><th class="num">Size</th><th>Changed</th><th></th></tr></thead><tbody>${files
-        .map((f) => `<tr><td>${escapeHtml(f.name)}</td><td class="num">${Math.max(1, Math.round(f.bytes / 1024)).toLocaleString()} KB</td><td>${escapeHtml(new Date(f.modified).toLocaleString())}</td><td><a class="btn small" href="/api/workspace/files/${encodeURIComponent(f.name)}" download>Download</a> <button type="button" class="btn small" data-wsdel="${escapeHtml(f.name)}">Delete</button></td></tr>`)
+        .map((f) => `<tr><td>${escapeHtml(f.name)}</td><td class="num">${Math.max(1, Math.round(f.bytes / 1024)).toLocaleString()} KB</td><td>${escapeHtml(new Date(f.modified).toLocaleString())}</td><td><a class="btn small" href="/api/workspace/files/${encodeURIComponent(f.name)}" download>Download</a> <button type="button" class="btn small" data-wssee="${escapeHtml(f.name)}">See what the AI sees</button> <button type="button" class="btn small" data-wsdel="${escapeHtml(f.name)}">Delete</button></td></tr>`)
         .join("")}</tbody></table></div>`
     : `<p class="subtitle">No files yet.</p>`;
 }
@@ -2339,7 +2339,46 @@ document.getElementById("wsFile")?.addEventListener("change", async (e) => {
   e.target.value = "";
   loadFiles();
 });
+/** Original and what the AI gets, cell by cell, so anything that went through unchanged stands out */
+function renderAiView({ name, parts }) {
+  let changed = 0;
+  let total = 0;
+  const tables = parts.map((p) => {
+    const body = p.before
+      .map((row, i) => `<tr>${row
+        .map((was, j) => {
+          const now = p.after[i]?.[j] ?? "";
+          if (!was && !now) return "<td></td>";
+          total++;
+          if (was === now) return `<td>${escapeHtml(was)}</td>`;
+          changed++;
+          return `<td class="ai-changed"><div class="ai-was">${escapeHtml(was)}</div>${escapeHtml(now)}</td>`;
+        })
+        .join("")}</tr>`)
+      .join("");
+    const head = p.headers.map((h, j) => `<th>${escapeHtml(h)}${p.seenHeaders[j] && p.seenHeaders[j] !== h ? ` (AI sees ${escapeHtml(p.seenHeaders[j])})` : ""}</th>`).join("");
+    const more = p.rows > p.before.length ? `<p class="subtitle">First ${p.before.length} of ${p.rows} rows.</p>` : "";
+    const unread = p.unread ? `<p class="subtitle">${p.unread} cells of written text were checked by the rules only, not the local models.</p>` : "";
+    return `${parts.length > 1 ? `<h4>${escapeHtml(p.sheet)}</h4>` : ""}<div class="table-scroll ai-scroll"><table class="data-table compact"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${more}${unread}`;
+  });
+  return `<h3>What the AI sees: ${escapeHtml(name)}</h3><p class="subtitle">${changed} of ${total} cells are changed: the original is crossed out above what the AI gets. Every other cell goes to the AI as written, so check those for anything personal. <button type="button" class="btn small" data-wsclose>Close</button></p>${tables.join("")}`;
+}
+
 document.getElementById("wsList")?.addEventListener("click", async (e) => {
+  const see = e.target.closest("[data-wssee]");
+  if (see) {
+    const view = document.getElementById("wsView");
+    see.disabled = true;
+    wsSay(`Reading ${see.dataset.wssee} the way the AI would. This can take a minute...`);
+    const res = await fetch(`/api/workspace/files/${encodeURIComponent(see.dataset.wssee)}/preview`).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    see.disabled = false;
+    if (!res?.ok || !data) return wsSay(data?.error?.message || data?.error || "Could not read it.", "error");
+    wsSay("");
+    view.innerHTML = renderAiView(data);
+    view.scrollIntoView({ block: "nearest" });
+    return;
+  }
   const name = e.target.closest("[data-wsdel]")?.dataset.wsdel;
   if (!name || !confirm(`Delete ${name}? This cannot be undone.`)) return;
   const res = await fetch(`/api/workspace/files/${encodeURIComponent(name)}`, { method: "DELETE" });
@@ -2347,6 +2386,9 @@ document.getElementById("wsList")?.addEventListener("click", async (e) => {
   loadFiles();
 });
 document.getElementById("wsRefresh")?.addEventListener("click", () => loadFiles());
+document.getElementById("wsView")?.addEventListener("click", (e) => {
+  if (e.target.closest("[data-wsclose]")) e.currentTarget.innerHTML = "";
+});
 
 async function loadGateway() {
   loadFiles();
