@@ -159,7 +159,7 @@
         </div>
       </section>
 
-      <section class="view" data-view="traffic" data-title="Traffic" data-sub="Every call through the gateway, as the AI service saw it.">
+      <section class="view" data-view="traffic" data-title="Traffic" data-sub="Gateway calls as the AI service saw them, and MCP tool calls.">
         <div class="card eval-card" id="trafficCard">
           <div class="card-head">
             <div>
@@ -197,6 +197,16 @@
             <div id="trafficCalls"></div>
           </figure>
           <div class="subtitle" id="trafficTracing" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card eval-card" id="mcpCard">
+          <div class="card-head">
+            <div>
+              <h3>MCP activity</h3>
+              <div class="subtitle">The last 100 tool calls your AI apps made through MCP. Names and counts only, never your data.</div>
+            </div>
+          </div>
+          <div id="mcpCalls"></div>
         </div>
 
       </section>

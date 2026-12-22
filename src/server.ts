@@ -16,6 +16,7 @@ import { BatchJobManager, DatasetStore } from "./batch.js";
 import { LoginThrottle, RequestLimiter, SESSION_COOKIE, SessionStore, UserStore, INVITE_HOURS, clearedSessionCookie, readCookie, sessionCookie, type SessionUser } from "./auth.js";
 import { SwaparangState, hmacKey } from "./cache.js";
 import { openAiColumnClassifier, type ColumnClassifier } from "./column-model.js";
+import { recentAudit } from "./mcp.js";
 import { mountMcpHttp } from "./mcp-http.js";
 import { mountOAuth } from "./oauth.js";
 import { INVITE_COOKIE, OIDC_COOKIE, clearedInviteCookie, clearedOidcCookie, inviteCookie, oidcCookie, oidcFromEnv, type OidcConfig } from "./oidc.js";
@@ -622,6 +623,7 @@ export function createApp(opts?: {
   });
 
   // OAuth 2.1 for MCP connectors (Claude.ai / Desktop custom connectors, ChatGPT, ...): tokens are Swaparang keys
+  const auditFile = dataDir ? path.join(dataDir, "mcp-audit.jsonl") : undefined;
   mountOAuth(app, {
     store: gatewayStore,
     currentUser: (req) => (authOff ? LOCAL_ADMIN : sessionUser(req)),
@@ -646,7 +648,7 @@ export function createApp(opts?: {
           classifier: columnClassifier,
           textModel,
           tableSeeder: seedHiddenWords,
-          auditFile: dataDir ? path.join(dataDir, "mcp-audit.jsonl") : undefined,
+          auditFile,
           version: "0.2.0",
           publicUrl: publicUrl(),
           workspaceQuota: Number(process.env.SWAPARANG_WORKSPACE_MAX_MB) > 0 ? Number(process.env.SWAPARANG_WORKSPACE_MAX_MB) * 1024 * 1024 : undefined
@@ -1229,6 +1231,26 @@ export function createApp(opts?: {
         days: Number(req.query.days) || 14,
         ownerName: (id) => (id === me.id ? me.username : userStore.get(id)?.username ?? "(removed user)")
       })
+    });
+  });
+
+  // MCP tool calls, from the audit file: your own (admins: everyone's). Names and counts only, never content.
+  app.get("/api/mcp/activity", (req, res) => {
+    const me = userOf(res);
+    const all = me.role === "admin" && req.query.all !== "0";
+    const keyNames = new Map(gatewayStore.listKeys(me).map((k) => [k.id, k.name]));
+    const records = auditFile ? recentAudit(auditFile, (r) => all || r.actor === me.id) : [];
+    res.json({
+      scope: all ? "everyone" : "mine",
+      calls: records.map((r) => ({
+        at: r.ts,
+        user: userStore.get(r.actor ?? "")?.username ?? (r.actor === me.id ? me.username : "removed user"),
+        key: keyNames.get(r.keyId ?? "") ?? "removed key",
+        tool: String(r.tool).slice(0, 60),
+        outcome: r.outcome,
+        ms: r.ms,
+        hidden: Object.values(r.protected ?? {}).reduce((a, b) => a + b, 0)
+      }))
     });
   });
 
