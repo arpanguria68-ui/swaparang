@@ -597,7 +597,9 @@ export function createApp(opts?: {
     res.setHeader("Cache-Control", "no-store");
     res.json({ ok: true, uptimeS: Math.round((Date.now() - startedAt) / 1000) });
   });
-  app.use(express.static(publicDir));
+  // Scripts and styles are checked on every visit, so a release is seen at once. "private" because Cloudflare
+  // turns a shorter browser lifetime into its own 4 hours on anything it caches.
+  app.use(express.static(publicDir, { setHeaders: (res, file) => { if (/\.(?:js|css|html)$/.test(file)) res.setHeader("Cache-Control", "private, no-cache"); } }));
 
   // OpenAI-compatible endpoint for any app: /v1/chat/completions, /v1/models (internal key auth)
   mountGateway(app, {
