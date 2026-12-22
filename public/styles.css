@@ -89,11 +89,10 @@ code { font-family: var(--mono); }
   overflow-x: hidden;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 8px; }
-.logo {
-  font-weight: 800; font-size: 12px; letter-spacing: 0.12em;
-  background: var(--accent); color: var(--accent-ink);
-  padding: 5px 8px; border-radius: 6px;
-}
+.logo { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; font-size: 17px; letter-spacing: -0.03em; color: var(--text); }
+.logo svg { width: 20px; height: 22px; fill: none; stroke-width: 11; stroke-linecap: round; }
+.logo .a { stroke: var(--accent); }
+.logo .b { stroke: currentColor; }
 .brand-name { font-weight: 600; font-size: 13px; line-height: 1.2; color: var(--text); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-group { font-size: 11px; font-weight: 600; color: var(--muted); padding: 12px 10px 4px; }
