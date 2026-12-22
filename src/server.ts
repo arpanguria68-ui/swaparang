@@ -620,6 +620,13 @@ export function createApp(opts?: {
 
   // OAuth 2.1 for MCP connectors (Claude.ai / Desktop custom connectors, ChatGPT, ...): tokens are Swaparang keys
   const auditFile = dataDir ? path.join(dataDir, "mcp-audit.jsonl") : undefined;
+  // What each recent MCP call sent and got back (stand-ins, as the AI saw them). In memory only, like gateway traffic.
+  const mcpTraces = new Map<string, { owner: string; input: string; output: string }>();
+  const clip = (s: string) => (s.length > 20_000 ? `${s.slice(0, 20_000)}\n[cut: ${s.length.toLocaleString("en-US")} characters in all]` : s);
+  const onTrace = (id: string, owner: string, io: { input: string; output: string }) => {
+    mcpTraces.set(id, { owner, input: clip(io.input), output: clip(io.output) });
+    if (mcpTraces.size > 200) mcpTraces.delete(mcpTraces.keys().next().value!);
+  };
   mountOAuth(app, {
     store: gatewayStore,
     currentUser: (req) => (authOff ? LOCAL_ADMIN : sessionUser(req)),
@@ -645,6 +652,7 @@ export function createApp(opts?: {
           textModel,
           tableSeeder: seedFile,
           auditFile,
+          onTrace,
           version: "0.2.0",
           publicUrl: publicUrl(),
           workspaceQuota: Number(process.env.SWAPARANG_WORKSPACE_MAX_MB) > 0 ? Number(process.env.SWAPARANG_WORKSPACE_MAX_MB) * 1024 * 1024 : undefined
@@ -1239,6 +1247,9 @@ export function createApp(opts?: {
     res.json({
       scope: all ? "everyone" : "mine",
       calls: records.map((r) => ({
+        // set while the call's text is still in memory
+        id: mcpTraces.has((r as { id?: string }).id ?? "") ? (r as { id?: string }).id : undefined,
+        byType: r.protected ?? {},
         at: r.ts,
         user: userStore.get(r.actor ?? "")?.username ?? (r.actor === me.id ? me.username : "removed user"),
         key: keyNames.get(r.keyId ?? "") ?? "removed key",
@@ -1250,6 +1261,16 @@ export function createApp(opts?: {
     });
   });
 
+  app.get("/api/mcp/activity/:id", (req, res) => {
+    const me = userOf(res);
+    const trace = mcpTraces.get(String(req.params.id));
+    if (!trace || (trace.owner !== me.id && me.role !== "admin")) {
+      res.status(404).json({ error: "The text of that call is gone: it is kept only until the server restarts." });
+      return;
+    }
+    res.setHeader("cache-control", "no-store");
+    res.json({ input: trace.input, output: trace.output });
+  });
   app.post("/api/gateway/traffic/clear", (_req, res) => {
     const me = userOf(res);
     traffic.clear(me.role === "admin" ? undefined : me.id);

@@ -9957,7 +9957,7 @@ test("199. MCP activity: people see their own tool calls, admins see everyone's,
     fs.writeFileSync(path.join(dir, "mcp-audit.jsonl"), line(users[0].id, "list_files") + "not json\n" + line(users[1].id, "swaparang_file"));
     const all = (await get("/api/mcp/activity", admin)).calls;
     assert.deepEqual(all.map((c: any) => [c.user, c.tool, c.hidden, c.key]), [["asha", "swaparang_file", 3, "removed key"], ["admin", "list_files", 3, "removed key"]]);
-    assert.deepEqual(Object.keys(all[0]).sort(), ["at", "hidden", "key", "ms", "outcome", "tool", "user"]);
+    assert.deepEqual(Object.keys(all[0]).sort(), ["at", "byType", "hidden", "key", "ms", "outcome", "tool", "user"]);
     assert.deepEqual((await get("/api/mcp/activity", asha)).calls.map((c: any) => c.user), ["asha"]);
     assert.equal((await fetch(`${base}/api/mcp/activity`)).status, 401);
   } finally {
@@ -10021,6 +10021,40 @@ test("201. The owner can see a file as the AI would get it, side by side; keys c
     assert.ok(!(await (await fetch(`${base}/v1/workspace/files/c.csv/preview`)).text()).includes("aarav.sharma@"), "no preview for keys");
     assert.ok(!fs.existsSync(path.join(dir, "mcp-audit.jsonl")));
   } finally {
+    srv.close();
+  }
+});
+
+test("202. An MCP call's input and output can be read back, with stand-ins only, by its owner while the server runs", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-tr-"));
+  const { app } = createApp({ auth: "on", salt: "tr", persistPath: path.join(dir, "v.enc"), persistPassphrase: "local-test-only", workspaceDir: path.join(dir, "ws"), usersPath: path.join(dir, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), guest: false });
+  const srv: any = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const client = new Client({ name: "t", version: "1" });
+  try {
+    const post = (url: string, body: unknown, cookie = "") => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const admin = (await post("/api/auth/setup", { username: "admin", password: "local-test-only-1" })).headers.get("set-cookie")!.split(";")[0];
+    const f = new FormData();
+    f.append("file", new Blob(["Full Name,Email\nAarav Sharma,aarav.sharma@acmecorp.in\n"]), "c.csv");
+    assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", headers: { cookie: admin }, body: f })).status, 200);
+    const con: any = await (await post("/api/gateway/connections", { kind: "custom", name: "Mock", baseUrl: "http://127.0.0.1:9/v1", apiKey: "sk-test", defaultModel: "m" }, admin)).json();
+    const { secret }: any = await (await post("/api/gateway/keys", { name: "t", connectionId: con.connection.id }, admin)).json();
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${secret}` } } }));
+    await client.callTool({ name: "swaparang_file", arguments: { path: "c.csv" } });
+    const [row] = ((await (await fetch(`${base}/api/mcp/activity`, { headers: { cookie: admin } })).json()) as any).calls;
+    assert.ok(row.id && row.hidden === 2);
+    const io: any = await (await fetch(`${base}/api/mcp/activity/${row.id}`, { headers: { cookie: admin } })).json();
+    assert.match(io.input, /c\.csv/);
+    assert.match(io.output, /Full Name,Email/);
+    assert.ok(!io.output.includes("Aarav Sharma") && !io.output.includes("aarav.sharma@"));
+    assert.ok(!fs.readFileSync(path.join(dir, "mcp-audit.jsonl"), "utf8").includes("Full Name"), "the text is not written to the log");
+    assert.equal((await fetch(`${base}/api/mcp/activity/${row.id}`)).status, 401);
+    assert.equal((await fetch(`${base}/api/mcp/activity/nope`, { headers: { cookie: admin } })).status, 404);
+  } finally {
+    await client.close().catch(() => undefined);
     srv.close();
   }
 });

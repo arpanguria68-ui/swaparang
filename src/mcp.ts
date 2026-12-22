@@ -60,7 +60,8 @@ export interface SwaparangMcpOptions {
   /** expose only wrapped tools marked readOnlyHint, and no reveal_to_file */
   readOnly?: boolean;
   /** value-free audit sink: one record per tool call */
-  audit?: (record: AuditRecord) => void;
+  /** `io` is what the AI sent and got back (stand-ins, never restored values): for a live view, not for the log */
+  audit?: (record: AuditRecord, io?: { input: string; output: string }) => void;
   /** who is using this server, written to the audit log */
   actor?: string;
   /** remembered column decisions per schema (set by the user with set_column_rules / ask_column_rules) */
@@ -989,6 +990,9 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
       guardFindings: call.guardFindings,
       ...(call.file ? { file: call.file } : {}),
       profiles: activeProfiles()
+    }, {
+      input: JSON.stringify(args, null, 2),
+      output: (res.content as Array<{ type: string; text?: string }>).map((c) => c.text ?? `[${c.type}]`).join("\n\n")
     });
     return res;
   });
