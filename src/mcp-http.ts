@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { LoginThrottle } from "./auth.js";
@@ -12,7 +14,7 @@ import type { ColumnClassifier } from "./column-model.js";
 import type { TextModelSeeder } from "./text-model.js";
 import type { GatewayStore, InternalKey } from "./gateway-store.js";
 import type { GuardRule } from "./guardrails.js";
-import { createSwaparangMcpServer, jsonlAudit, type AuditRecord, type SwaparangMcpOptions } from "./mcp.js";
+import { createSwaparangMcpServer, jsonlAudit, type AuditRecord, type PreviewPart, type SwaparangMcpOptions } from "./mcp.js";
 import type { SchemaStore } from "./schema-store.js";
 import { trimTrailingSlashes } from "./text-util.js";
 
@@ -240,6 +242,48 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
       res.setHeader("cache-control", "no-store");
       res.download(p, name);
     }));
+    // Only behind the web sign-in (not for keys): it shows the real values next to what the AI would get.
+    // Not a call by an AI, so it is neither metered nor listed in MCP activity.
+    if (prefix === "/api")
+      app.get(`${prefix}/workspace/files/:name/preview`, async (req, res) => {
+        let leave: (() => void) | undefined;
+        const client = new Client({ name: "swaparang-preview", version: "1" });
+        try {
+          const owner = ownerOf(req, res);
+          const name = safeName(req.params.name);
+          const dir = workspaceOf(owner);
+          if (!fs.existsSync(path.join(dir, name))) throw new HttpError(404, "No such file.");
+          leave = await deps.ownerGate?.enter(owner).catch((e) => {
+            throw new HttpError(429, (e as Error).message);
+          });
+          const parts: PreviewPart[] = [];
+          const server = createSwaparangMcpServer({
+            state: deps.vaultFor(owner),
+            roots: [dir],
+            rules: deps.rulesFor(owner),
+            schemaStore: deps.schemaStoreFor(owner),
+            classifier: deps.classifier,
+            textModel: deps.textModel,
+            tableSeeder: deps.tableSeeder,
+            actor: owner,
+            version: deps.version,
+            onPreview: (p) => parts.push(p)
+          });
+          const [near, far] = InMemoryTransport.createLinkedPair();
+          await server.connect(far);
+          await client.connect(near);
+          const out = await client.callTool({ name: "swaparang_file", arguments: { path: name, max_rows: 50 } }, undefined, { timeout: 110_000 });
+          if (out.isError) throw new HttpError(400, (out.content as Array<{ text?: string }>)[0]?.text ?? "Swaparang could not read this file.");
+          res.setHeader("cache-control", "no-store");
+          res.json({ name, parts });
+        } catch (err) {
+          const e = err instanceof HttpError ? err : new HttpError(400, (err as Error).message);
+          res.status(e.status).json({ error: { message: e.message } });
+        } finally {
+          leave?.();
+          await client.close().catch(() => undefined);
+        }
+      });
     app.delete(`${prefix}/workspace/files/:name`, fileRoute((dir, req, res) => {
       const name = safeName(req.params.name);
       const p = path.join(dir, name);

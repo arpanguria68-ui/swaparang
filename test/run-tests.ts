@@ -9992,3 +9992,35 @@ test("200. Sentences in a file's cells are read by the local models, within a li
     srv.close();
   }
 });
+
+test("201. The owner can see a file as the AI would get it, side by side; keys can't, and it isn't counted as a call", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-see-"));
+  const { app } = createApp({ auth: "off", salt: "see", persistPath: path.join(dir, "v.enc"), persistPassphrase: "local-test-only", workspaceDir: path.join(dir, "ws"), usersPath: null, gatewayPath: null, guardrailsPath: null, rulesPath: null });
+  const srv: any = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const put = async (name: string, content: string) => {
+      const f = new FormData();
+      f.append("file", new Blob([content]), name);
+      assert.equal((await fetch(`${base}/api/workspace/files`, { method: "POST", body: f })).status, 200);
+    };
+    await put("c.csv", "Full Name,Email,Amount Due\nAarav Sharma,aarav.sharma@acmecorp.in,48200\n");
+    const res = await fetch(`${base}/api/workspace/files/c.csv/preview`);
+    assert.equal(res.status, 200);
+    const p = ((await res.json()) as any).parts[0];
+    assert.deepEqual(p.headers, ["Full Name", "Email", "Amount Due"]);
+    assert.deepEqual(p.before[0], ["Aarav Sharma", "aarav.sharma@acmecorp.in", "48200"]);
+    assert.notEqual(p.after[0][0], "Aarav Sharma");
+    assert.notEqual(p.after[0][1], "aarav.sharma@acmecorp.in");
+    assert.equal(p.after[0][2], "48200", "amounts stay");
+    await put("n.txt", "Mail aarav.sharma@acmecorp.in today\n");
+    const t = ((await (await fetch(`${base}/api/workspace/files/n.txt/preview`)).json()) as any).parts[0];
+    assert.ok(t.before[0][0].includes("aarav.sharma@") && !t.after[0][0].includes("aarav.sharma@"));
+    assert.equal((await fetch(`${base}/api/workspace/files/none.csv/preview`)).status, 404);
+    assert.ok(!(await (await fetch(`${base}/v1/workspace/files/c.csv/preview`)).text()).includes("aarav.sharma@"), "no preview for keys");
+    assert.ok(!fs.existsSync(path.join(dir, "mcp-audit.jsonl")));
+  } finally {
+    srv.close();
+  }
+});

@@ -77,6 +77,20 @@ export interface SwaparangMcpOptions {
   textModel?: TextModelSeeder;
   /** run over every cell of a spreadsheet before it is cloaked (the user's Always-hide words and patterns) */
   tableSeeder?: (tables: SheetTable[], state: SwaparangState) => Promise<unknown>;
+  /** each sheet or text a file read produced, next to the original: for the owner's "what the AI sees" view only */
+  onPreview?: (part: PreviewPart) => void;
+}
+
+export interface PreviewPart {
+  sheet: string;
+  headers: string[];
+  seenHeaders: string[];
+  before: string[][];
+  after: string[][];
+  /** rows in the file (before and after may hold only the first ones) */
+  rows: number;
+  /** written cells the local models didn't reach */
+  unread: number;
 }
 
 /** One audit line per tool call. Never holds a value, a file path or a tool argument. */
@@ -800,6 +814,11 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
       }
       const body = await cloakData(plain);
       const shown = body.length > MAX_CHARS ? body.slice(0, MAX_CHARS) : body;
+      if (opts.onPreview) {
+        const lines = plain.split(/\r?\n/);
+        const seen = body.split(/\r?\n/);
+        opts.onPreview({ sheet: "", headers: ["Line"], seenHeaders: ["Line"], before: lines.slice(0, maxRows).map((l) => [l]), after: seen.slice(0, maxRows).map((l) => [l]), rows: lines.length, unread: 0 });
+      }
       return text(`[File: ${name} (${shown.length < body.length ? `first ${MAX_CHARS} of ` : ""}${body.length} characters)]\n${shown}`);
     }
     if (!TABLE_EXT.test(name)) throw new ToolError("Unsupported file type. Swaparang reads xlsx, xlsm, csv, tsv, json, jsonl, xml, sql, docx, txt and md.");
@@ -829,6 +848,17 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
       const out = await withMaskedLabels(wanted[i].sheetName, await engine.cloakTable(t, { columnRules }), state);
       const csv = serializeToCsv(out.columns.map((c) => c.name), out.cloakedRows);
       parts.push(renderSheet(name, out.sheetName, csv, out.cloakedRows.length, wanted[i].rows.length));
+      const cells = (row: Record<string, unknown>, headers: string[]) => headers.map((h) => String(row[h] ?? ""));
+      const seenHeaders = out.columns.map((c) => c.name);
+      opts.onPreview?.({
+        sheet: wanted[i].sheetName,
+        headers: limited[i].headers,
+        seenHeaders,
+        before: limited[i].rows.map((r) => cells(r, limited[i].headers)),
+        after: out.cloakedRows.map((r) => cells(r, seenHeaders)),
+        rows: wanted[i].rows.length,
+        unread: seeded?.unread ?? 0
+      });
       if (wanted[i].left) parts.push(`[Left out because it is hidden in the workbook: ${wanted[i].left}]`);
       if (fromUser || fromModel) parts.push(`[Swaparang column rules: ${fromUser} set by the user, ${fromModel} from the local model]`);
       const open = unsure().filter((p) => !Object.hasOwn(columnRules, p.name));
