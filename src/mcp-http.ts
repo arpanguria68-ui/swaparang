@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
+import { rateLimit } from "express-rate-limit";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -244,8 +245,10 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
     }));
     // Only behind the web sign-in (not for keys): it shows the real values next to what the AI would get.
     // Not a call by an AI, so it is neither metered nor listed in MCP activity.
+    // a preview runs the models: each person gets a few a minute
+    const previewLimiter = rateLimit({ windowMs: 60_000, limit: 10, keyGenerator: (req, res) => ownerOf(req as Request, res as Response), message: { error: { message: "Too many previews. Wait a minute and try again." } } });
     if (prefix === "/api")
-      app.get(`${prefix}/workspace/files/:name/preview`, async (req, res) => {
+      app.get(`${prefix}/workspace/files/:name/preview`, previewLimiter, async (req, res) => {
         let leave: (() => void) | undefined;
         const client = new Client({ name: "swaparang-preview", version: "1" });
         try {
