@@ -2181,6 +2181,8 @@ test("44. OAuth 2.1 for MCP connectors: discovery, registration, sign-in + conse
     const getCode = async (challenge: string, decision = "allow") => {
       const consent = await (await fetch(authorizeUrl(challenge, "st-1"), { headers: { cookie } })).text();
       assert.ok(!consent.includes("<script>x</script>") && consent.includes("&lt;script&gt;"), "client name is escaped");
+      // behind a proxy that sends "no-referrer", a browser would post the form with "Origin: null" and be refused
+      assert.match(consent, /<meta name="referrer" content="same-origin">/);
       const csrf = consent.match(/name="csrf" value="([^"]+)"/)![1];
       const hidden = Object.fromEntries([...consent.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1], m[2].replace(/&amp;/g, "&")]));
       const r = await fetch(`${base}/oauth/authorize`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: new URLSearchParams({ ...hidden, csrf, decision }) });
