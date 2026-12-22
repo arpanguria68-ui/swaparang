@@ -1473,14 +1473,22 @@ function setGuardStatus(msg, kind = "") {
   const el = document.getElementById("guardStatus");
   if (!el) return;
   el.className = `guard-status ${kind}`;
-  el.textContent = msg || (guardDirty() ? "Unsaved changes. Save to apply them to the pipeline." : "");
+  el.textContent = msg || (guardDirty() ? "Unsaved changes. Save to apply them." : "");
+  // nothing to save: no buttons asking for it
+  for (const id of ["guardSaveBtn", "guardDiscardBtn"]) document.getElementById(id).hidden = !guardDirty();
 }
 
 function optionList(values, current, labels = {}) {
   return values.map((v) => `<option value="${v}"${v === current ? " selected" : ""}>${escapeHtml(labels[v] || v[0].toUpperCase() + v.slice(1))}</option>`).join("");
 }
 
+// the rules whose settings are unfolded, kept across redraws
+const GUARD_OPEN = new Set();
+const GUARD_VERB = { block: "Blocks", redact: "Redacts", warn: "Warns" };
+
 function guardRuleCard(r, i, list, editable) {
+  const key = `${list}:${r.id ?? r.name}`;
+  const where = r.scopes.map((s) => GUARD_SCOPE_LABEL[s].toLowerCase()).join(", ") || "nowhere";
   const dis = editable ? "" : " disabled";
   const at = `data-list="${list}" data-i="${i}"`;
   const isBuiltin = r.kind === "builtin";
@@ -1502,8 +1510,12 @@ function guardRuleCard(r, i, list, editable) {
   const modelControls = isModel ? guardModelControls(r, i, list, dis) : "";
   return `<div class="guard-rule${r.enabled ? "" : " off"}${editable ? "" : " locked"}">
     <label class="guard-toggle" title="${editable ? "Enable or disable" : "Set by your admin"}"><input type="checkbox" ${at} data-f="enabled"${r.enabled ? " checked" : ""}${dis} aria-label="Enable ${escapeHtml(r.name)}" /></label>
-    <div class="guard-main">
-      <div class="guard-name">${escapeHtml(r.name)} <span class="pill ${r.severity === "critical" || r.severity === "high" ? "bad" : "muted"}">${escapeHtml(r.severity)}</span></div>
+    <details class="guard-main" data-key="${escapeHtml(key)}"${GUARD_OPEN.has(key) ? " open" : ""}>
+      <summary>
+        <span class="guard-name">${escapeHtml(r.name)} <span class="pill ${r.severity === "critical" || r.severity === "high" ? "bad" : "muted"}">${escapeHtml(r.severity)}</span></span>
+        <span class="guard-short">${r.enabled ? `${GUARD_VERB[r.action] ?? r.action} · ${escapeHtml(where)}` : "Off"}</span>
+        <span class="guard-edit">${editable ? "Edit" : "Details"}</span>
+      </summary>
       <div class="guard-meta">${meta}</div>
       <div class="guard-controls">
         ${scopes}
@@ -1513,7 +1525,7 @@ function guardRuleCard(r, i, list, editable) {
         ${isBuiltin || !editable ? "" : `<button class="btn small danger" ${at} data-del="1" title="Delete rule">Delete</button>`}
       </div>
       ${modelControls}
-    </div>
+    </details>
   </div>`;
 }
 
@@ -1527,6 +1539,8 @@ function renderGuardRules() {
       ? guardState.mineDraft.map((r, i) => guardRuleCard(r, i, "mine", true)).join("")
       : `<div class="viz-empty">No personal rules yet. Add one below, for example your own project codenames.</div>`;
   }
+  for (const d of document.querySelectorAll("#guardCard details.guard-main"))
+    d.addEventListener("toggle", () => (d.open ? GUARD_OPEN.add(d.dataset.key) : GUARD_OPEN.delete(d.dataset.key)));
   setGuardStatus();
 }
 
@@ -3018,8 +3032,16 @@ function renderDocuments() {
   if (!body || !docState.draft) return;
   const off = !docState.canEdit;
   docEl("docLockedNote").hidden = docState.canEdit;
-  body.innerHTML = docState.types
-    .map((t) => `<tr data-doc="${escapeHtml(t.id)}"><td><div class="doc-type">${escapeHtml(t.label)}</div><div class="doc-hint">${escapeHtml(t.hint)}</div></td><td>${docOptions(docState.draft.actions[t.id] || "cloak", off)}</td><td class="doc-why">${escapeHtml(t.why)}</td></tr>`)
+  // grouped by what is saved, so a row doesn't jump away while it is being changed
+  body.innerHTML = Object.entries(DOC_ACTION_LABELS)
+    .map(([action, label]) => {
+      const types = docState.types.filter((t) => (docState.saved.actions[t.id] || "cloak") === action);
+      if (!types.length) return "";
+      return `<details class="doc-group"><summary><b>${escapeHtml(label)}</b> <span class="pill muted">${types.length}</span><span class="doc-hint">${escapeHtml(types.map((t) => t.label).join(", "))}</span></summary>
+        <div class="table-wrap"><table class="data-table compact doc-table"><tbody>${types
+          .map((t) => `<tr data-doc="${escapeHtml(t.id)}"><td><div class="doc-type">${escapeHtml(t.label)}</div><div class="doc-hint">${escapeHtml(t.hint)}</div></td><td>${docOptions(docState.draft.actions[t.id] || "cloak", off)}</td><td class="doc-why">${escapeHtml(t.why)}</td></tr>`)
+          .join("")}</tbody></table></div></details>`;
+    })
     .join("");
   body.querySelectorAll("tr").forEach((tr) =>
     tr.querySelector("select").addEventListener("change", (e) => {
@@ -3034,13 +3056,12 @@ function renderDocuments() {
   docEl("docMin").disabled = off;
   docEl("docMessage").value = docState.draft.message || "";
   docEl("docMessage").disabled = off;
-  docEl("docSaveBtn").hidden = off;
-  docEl("docDiscardBtn").hidden = off;
   docDirty();
 }
 
 function docDirty() {
   const dirty = JSON.stringify(docState.draft) !== JSON.stringify(docState.saved);
+  for (const id of ["docSaveBtn", "docDiscardBtn"]) docEl(id).hidden = !docState.canEdit || !dirty;
   const st = docEl("docStatus");
   if (st && docState.canEdit) {
     st.textContent = dirty ? "Unsaved changes." : "";
@@ -3049,6 +3070,14 @@ function docDirty() {
   return dirty;
 }
 
+docEl("guardSwitch")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-card]");
+  if (!b) return;
+  for (const x of e.currentTarget.querySelectorAll("button")) {
+    x.setAttribute("aria-pressed", String(x === b));
+    docEl(x.dataset.card).hidden = x !== b;
+  }
+});
 docEl("docUnsure")?.addEventListener("change", (e) => {
   docState.draft.unsure = e.target.value;
   docDirty();
