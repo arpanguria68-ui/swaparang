@@ -167,6 +167,8 @@
     $("guestBudget").hidden = false;
     $("guestSignIn").hidden = false;
     $("clearVaultBtn").hidden = false;
+    // guests have their own Settings page: the status and vault card goes there
+    document.querySelector('.view[data-view="settings"]').append($("serverCard"));
     // the mock model is for offline tests; guests use the server's local model or their own service
     window.removeMockProvider();
     const base = $("baseUrlInput");
