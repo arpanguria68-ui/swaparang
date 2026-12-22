@@ -278,6 +278,47 @@ export function hiddenWordsTableSeeder(getRules: () => UserRules | undefined): (
   };
 }
 
+/**
+ * Cells somebody wrote in words ("Lives near Sai Temple, Vijay Nagar"): the rules alone miss places and employers
+ * in them, so the local models read them like a typed message. A prose file (LineNo + Notes) is read line by line.
+ */
+export function writtenCells(tables: SheetTable[]): string[] {
+  const out = new Set<string>();
+  for (const t of tables) {
+    const prose = t.headers.length === 2 && t.headers[0] === "LineNo" && t.headers[1] === "Notes";
+    for (const row of t.rows) {
+      for (const h of t.headers) {
+        const v = row[h];
+        if (typeof v !== "string" || v.startsWith("=")) continue;
+        const words = v.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length;
+        if (words >= (prose && h === "Notes" ? 1 : 3)) out.add(v);
+      }
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Has the models read the written cells, within a limit: a file must not stall the request (the proxy in front
+ * gives up after two minutes). Returns how many were left to the rules alone, so the caller can say so.
+ */
+export async function readWrittenCells(
+  tables: SheetTable[],
+  state: Parameters<TextModelSeeder>[1],
+  seed: TextModelSeeder,
+  limit = { cells: 200, ms: 60_000 }
+): Promise<{ unread: number }> {
+  const cells = writtenCells(tables);
+  const until = Date.now() + limit.ms;
+  let read = 0;
+  while (read < Math.min(cells.length, limit.cells) && Date.now() < until) {
+    const batch = cells.slice(read, Math.min(read + 8, limit.cells));
+    await seed(batch, state); // throws only when a model is required: the file is refused, like a message
+    read += batch.length;
+  }
+  return { unread: cells.length - read };
+}
+
 /** True when a word or span the models picked is on the Keep list (whole span, any case) */
 export function keepFilter(rules: UserRules | undefined): (span: string) => boolean {
   if (!rules?.keep.length) return () => false;

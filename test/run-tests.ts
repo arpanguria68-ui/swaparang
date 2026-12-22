@@ -4965,7 +4965,7 @@ test("88. Prose files stay whole; a sentence with an email is free text; model c
   assert.ok(detectPersonNames("Meeting with Pan Wei and Tan Mei Ling tomorrow").length >= 1);
 });
 
-test("89. Playground text files: lines go through the local models too, spreadsheet columns don't", async () => {
+test("89. Playground text files: lines go through the local models too, and so do sentences in spreadsheet cells", async () => {
   const seen: string[] = [];
   const { app } = createApp({
     auth: "off", salt: "prose-model", usersPath: null, gatewayPath: null, guardrailsPath: null,
@@ -4989,7 +4989,7 @@ test("89. Playground text files: lines go through the local models too, spreadsh
     assert.ok(seen.some((t) => t.includes("7 FC Road")), "the line was read by the model");
     seen.length = 0;
     await cloak("Id,Note\n1,Visit 7 FC Road soon\n", "sheet.csv");
-    assert.ok(!seen.some((t) => t.includes("Visit 7 FC Road")), "spreadsheet cells keep their column rules");
+    assert.ok(seen.some((t) => t.includes("Visit 7 FC Road")), "a sentence in a spreadsheet cell is read by the model too");
   } finally {
     server.close();
   }
@@ -9962,5 +9962,33 @@ test("199. MCP activity: people see their own tool calls, admins see everyone's,
     assert.equal((await fetch(`${base}/api/mcp/activity`)).status, 401);
   } finally {
     srv?.close();
+  }
+});
+
+test("200. Sentences in a file's cells are read by the local models, within a limit; labels and numbers are not", async () => {
+  const { writtenCells, readWrittenCells } = await import("../src/user-rules.js");
+  const note = "Lives near Sai Temple, Vijay Nagar";
+  const table = { sheetName: "s", headers: ["Job Title", "Amount Due", "Notes"], rows: [{ "Job Title": "Branch Manager", "Amount Due": 48200, Notes: note }, { "Job Title": "Nurse", "Amount Due": 1, Notes: "Employer is Apollo Clinic" }] };
+  assert.deepEqual(writtenCells([table]), [note, "Employer is Apollo Clinic"]);
+  assert.deepEqual(writtenCells([{ sheetName: "n", headers: ["LineNo", "Notes"], rows: [{ LineNo: 1, Notes: "Regards" }] }]), ["Regards"], "a text file is read line by line");
+  const seen: string[] = [];
+  const seed = async (texts: any[]) => { seen.push(...texts); return { added: 0, failed: 0 }; };
+  const state = new SwaparangState({ salt: "cells" });
+  assert.deepEqual(await readWrittenCells([table], state, seed, { cells: 1, ms: 60_000 }), { unread: 1 });
+  assert.deepEqual(seen, [note]);
+
+  const read: string[] = [];
+  const textDetector = async (t: string) => { read.push(t); return ["Sai Temple, Vijay Nagar", "Apollo Clinic"].filter((s) => t.includes(s)).map((s) => ({ text: s, label: s.startsWith("Apollo") ? "ORGANIZATION" : "ADDRESS" })); };
+  const { app } = createApp({ auth: "off", salt: "cells-app", gatewayPath: null, guardrailsPath: null, rulesPath: null, textDetector });
+  const srv: any = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  try {
+    const rawText = `Id,Job Title,Notes\n1,Branch Manager,"${note}"\n2,Nurse,"Employer is Apollo Clinic"\n`;
+    const out: any = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/cloak`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rawText, filename: "n.csv" }) })).json();
+    const rows = JSON.stringify(out.results.map((r: any) => r.cloakedRows));
+    assert.ok(read.includes(note), "the model saw the cell");
+    assert.ok(!read.includes("Branch Manager"), "a two word label is not sent to the model");
+    for (const secret of ["Sai Temple", "Vijay Nagar", "Apollo Clinic"]) assert.ok(!rows.includes(secret), `${secret} in ${rows.slice(0, 600)}`);
+  } finally {
+    srv.close();
   }
 });

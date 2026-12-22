@@ -40,7 +40,7 @@ import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
 import { setHealthRules } from "./health.js";
-import { blockGuardRules, blockLines, describeUserRules, hiddenWordsTableSeeder, hideDetector, hideLines, parseUserRules, refuseCatchAll, rulesFromFields, toMarkdown, type UserRules } from "./user-rules.js";
+import { blockGuardRules, blockLines, describeUserRules, hiddenWordsTableSeeder, readWrittenCells, hideDetector, hideLines, parseUserRules, refuseCatchAll, rulesFromFields, toMarkdown, type UserRules } from "./user-rules.js";
 import { encodeText } from "./encoder.js";
 import crypto from "node:crypto";
 import { MetricsStore } from "./metrics.js";
@@ -451,26 +451,22 @@ export function createApp(opts?: {
   /** routes that cost something (blocked once the budget is used up) */
   const guestPaid = (method: string, p: string) => method === "POST" && !/^\/(vault\/clear|guardrails\/reset|guest\/reset)$/.test(p);
 
-  // Prose files (.txt, .md, .log) become one row per line. Their lines are free text like a chat message,
-  // so the local models read them too (the rules alone miss things like a street written in a sentence);
-  // spreadsheet columns keep their column rules. Bounded so a long log doesn't stall the request.
-  const PROSE_MODEL_LINES = 200;
+  // Sentences inside a file (a notes column, the lines of a .txt) are free text like a chat message, so the
+  // local models read them too; other columns keep their column rules.
   const seedHiddenWords = hiddenWordsTableSeeder(() => hiding);
-  const seedProse = async (tables: SheetTable[], res: Response): Promise<SheetTable[]> => {
+  const seedFile = async (tables: SheetTable[], st: SwaparangState): Promise<{ unread: number }> => {
+    // Always-hide words and patterns apply to every cell, not only to the question
+    await seedHiddenWords(tables, st);
+    return seeder ? readWrittenCells(tables, st, seeder) : { unread: 0 };
+  };
+  const seedUpload = async (tables: SheetTable[], res: Response): Promise<SheetTable[]> => {
     const g = guestOf(res);
     const st = stateOf(res);
-    const sd = g ? guestSeeder(g) : seeder;
-    // Always-hide words and patterns apply to every cell, not only to the question
-    if (g) await hiddenWordsTableSeeder(() => g.words)(tables, st);
-    else await seedHiddenWords(tables, st);
-    if (!sd) return tables;
-    const lines = tables
-      .filter((t) => t.headers.length === 2 && t.headers[0] === "LineNo" && t.headers[1] === "Notes")
-      .flatMap((t) => t.rows.map((r) => String(r.Notes ?? "")))
-      .filter((l) => /[\p{L}]{2,}/u.test(l))
-      .slice(0, PROSE_MODEL_LINES);
-    if (lines.length === 0) return tables;
-    await runFor(userOf(res).id, () => sd(lines, st)); // throws only when the model is required: the file is refused, like a message
+    await runFor(userOf(res).id, async () => {
+      if (!g) return void (await seedFile(tables, st));
+      await hiddenWordsTableSeeder(() => g.words)(tables, st);
+      await readWrittenCells(tables, st, guestSeeder(g));
+    });
     return tables;
   };
 
@@ -480,7 +476,7 @@ export function createApp(opts?: {
     rawText?: string;
     secondaryRawText?: string;
     filename?: string;
-  }, res: Response): Promise<SheetTable[]> => seedProse(await resolveTablesOnly(body, userOf(res).id), res);
+  }, res: Response): Promise<SheetTable[]> => seedUpload(await resolveTablesOnly(body, userOf(res).id), res);
 
   // Data guardrails for cloaked downloads and batch jobs: what leaves as a file goes to an AI just as
   // surely as a chat does. Redactions apply; a block refuses the file (422). Null when it answered.
@@ -618,7 +614,7 @@ export function createApp(opts?: {
     documents,
     onCall: onGatewayCall,
     ownerAllowance: authOff ? undefined : ownerAllowance,
-    tableSeeder: seedHiddenWords,
+    tableSeeder: seedFile,
     ownerGate
   });
 
@@ -647,7 +643,7 @@ export function createApp(opts?: {
           schemaStoreFor,
           classifier: columnClassifier,
           textModel,
-          tableSeeder: seedHiddenWords,
+          tableSeeder: seedFile,
           auditFile,
           version: "0.2.0",
           publicUrl: publicUrl(),

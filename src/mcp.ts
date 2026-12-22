@@ -808,13 +808,14 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     const wanted = pickSheets(tables, typeof args.sheet === "string" ? realLabel(args.sheet) : args.sheet);
     if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     const limited = wanted.map((t) => ({ ...t, rows: t.rows.slice(0, maxRows) }));
-    if (opts.tableSeeder) await opts.tableSeeder(limited, state);
+    const seeded = opts.tableSeeder ? ((await opts.tableSeeder(limited, state)) as { unread?: number } | undefined) : undefined;
     const pre = guardRequest("", limited, rules);
     stats.guardFindings += pre.report.totalFindings;
     call.guardFindings += pre.report.totalFindings;
     if (pre.report.blocked) throw new ToolError(`[Withheld by Swaparang guardrail: ${pre.report.blockedBy}]`);
 
     const parts: string[] = [];
+    if (seeded?.unread) parts.push(`[${seeded.unread} cells of written text were checked by the rules only, not the local models: places or employers in them may show. Ask for fewer rows with max_rows to have them all read.]`);
     noteOpenLabels(engine.state.vault, pre.tables);
     for (let i = 0; i < pre.tables.length; i++) {
       const t = pre.tables[i];
