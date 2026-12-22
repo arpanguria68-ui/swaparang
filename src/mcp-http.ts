@@ -43,6 +43,8 @@ export interface McpHttpDeps {
   tableSeeder?: SwaparangMcpOptions["tableSeeder"];
   /** value-free audit log (JSON lines) */
   auditFile?: string;
+  /** the text of one call, under the id its audit line carries */
+  onTrace?: (id: string, owner: string, io: { input: string; output: string }) => void;
   version: string;
   /** public address for the sign-in hint (default SWAPARANG_PUBLIC_URL, else the request's Host) */
   publicUrl?: string;
@@ -179,11 +181,13 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
       allowImages: key.allowImages,
       actor: key.owner,
       version: deps.version,
-      audit: (rec: AuditRecord) => {
+      audit: (rec: AuditRecord, io?: { input: string; output: string }) => {
         const live = store.verifyKeyById(keyId);
         const values = Object.values(rec.protected).reduce((a, b) => a + b, 0);
         if (live) store.meter(live, "mcp", values, 0);
-        auditSink?.({ ...rec, keyId } as AuditRecord);
+        const id = randomUUID();
+        auditSink?.({ ...rec, keyId, id } as AuditRecord);
+        if (io) deps.onTrace?.(id, key.owner, io);
       }
     });
     await server.connect(transport);

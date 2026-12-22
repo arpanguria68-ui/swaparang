@@ -2876,6 +2876,8 @@ function renderTrafficTracing(t) {
   el.textContent = `Traces: ${parts.join(" · ")}. ${t.langfuse || t.langsmith ? "Each call is sent there with stand-ins only." : "Set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or LANGSMITH_TRACING=true and LANGSMITH_API_KEY, on the server to send each call there too."}`;
 }
 
+// the calls whose text is open, with that text once fetched
+const MCP_OPEN = new Map();
 async function loadMcpActivity() {
   const el = document.getElementById("mcpCalls");
   if (!el) return;
@@ -2885,12 +2887,29 @@ async function loadMcpActivity() {
   const everyone = scope === "everyone";
   const cell = (v, cls = "") => `<td${cls ? ` class="${cls}"` : ""}>${escapeHtml(v)}</td>`;
   const outcome = { ok: "Worked", error: "Failed", denied: "Blocked by policy", guardrail_blocked: "Blocked by a guardrail" };
+  const detail = (c) => {
+    const io = c.id && MCP_OPEN.get(c.id);
+    if (!io) return "";
+    const types = Object.entries(c.byType).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
+    return `<tr class="mcp-detail"><td colspan="${everyone ? 8 : 7}"><div class="subtitle">Values hidden by type: ${escapeHtml(types)}</div><strong>Input: what the AI sent</strong><pre>${escapeHtml(io.input)}</pre><strong>Output: what the AI got back</strong><pre>${escapeHtml(io.output)}</pre></td></tr>`;
+  };
   el.innerHTML = calls.length
-    ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>When</th>${everyone ? "<th>User</th>" : ""}<th>Key</th><th>Tool</th><th>Result</th><th class="num">Values hidden</th><th class="num">Time</th></tr></thead><tbody>${calls
-        .map((c) => `<tr>${cell(new Date(c.at).toLocaleString())}${everyone ? cell(c.user) : ""}${cell(c.key)}${cell(c.tool)}${cell(outcome[c.outcome] || c.outcome, c.outcome === "ok" ? "" : "bad-num")}${cell(c.hidden.toLocaleString(), "num")}${cell(`${(c.ms / 1000).toFixed(1)} s`, "num")}</tr>`)
+    ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>When</th>${everyone ? "<th>User</th>" : ""}<th>Key</th><th>Tool</th><th>Result</th><th class="num">Values hidden</th><th class="num">Time</th><th>Input and output</th></tr></thead><tbody>${calls
+        .map((c) => `<tr>${cell(new Date(c.at).toLocaleString())}${everyone ? cell(c.user) : ""}${cell(c.key)}${cell(c.tool)}${cell(outcome[c.outcome] || c.outcome, c.outcome === "ok" ? "" : "bad-num")}${cell(c.hidden.toLocaleString(), "num")}${cell(`${(c.ms / 1000).toFixed(1)} s`, "num")}<td>${c.id ? `<button type="button" class="btn small" data-mcpshow="${escapeHtml(c.id)}">${MCP_OPEN.has(c.id) ? "Hide" : "Show"}</button>` : `<span class="subtitle">not kept</span>`}</td></tr>${detail(c)}`)
         .join("")}</tbody></table></div>`
     : `<div class="subtitle">No MCP calls yet. Connect an app under Keys &amp; connections.</div>`;
 }
+
+document.getElementById("mcpCalls")?.addEventListener("click", async (e) => {
+  const id = e.target.closest("[data-mcpshow]")?.dataset.mcpshow;
+  if (!id) return;
+  if (MCP_OPEN.has(id)) MCP_OPEN.delete(id);
+  else {
+    const res = await fetch(`/api/mcp/activity/${encodeURIComponent(id)}`).catch(() => null);
+    if (res?.ok) MCP_OPEN.set(id, await res.json());
+  }
+  loadMcpActivity();
+});
 
 async function loadTraffic() {
   if (TRAFFIC.busy) return;
