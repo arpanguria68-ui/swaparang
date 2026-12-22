@@ -10105,3 +10105,16 @@ test("204. MCP: plain answers for damaged and empty files, unscrambled column sh
     srv.close();
   }
 });
+
+test("205. A one-column CSV is a table when it has a heading; a bare list stays whole lines", async () => {
+  const { ingestAnyInput } = await import("../src/formats.js");
+  for (const [head, name] of [["Full Name", "a.csv"], ['"Email Address"', "b.csv"], ["City", "c.tsv"]]) {
+    const [t] = await ingestAnyInput(`${head}\nKavita Menon\nImran Qureshi\n`, name);
+    assert.deepEqual([t.headers, t.rows.length], [[head.replace(/"/g, "")], 2], head);
+  }
+  const [list] = await ingestAnyInput("Kavita Menon\nImran Qureshi\n", "d.csv");
+  assert.deepEqual([list.headers, list.rows.length], [["LineNo", "Notes"], 2]);
+  const [table] = await ingestAnyInput("Full Name\nKavita Menon\n", "e.csv");
+  const out = await new SwaparangEngine(new SwaparangState({ salt: "one" })).cloakTable(table);
+  assert.notEqual(out.cloakedRows[0]["Full Name"], "Kavita Menon");
+});

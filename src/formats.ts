@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { isColumnHeading } from "./header-words.js";
 import { isWord, readWord } from "./word.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -371,7 +372,10 @@ export async function ingestAnyInput(
   if (lower.endsWith(".tsv")) {
     return [parseDelimitedText(text, filename.replace(/\.[^.]+$/, "") || "Sheet1", "\t")];
   }
-  if (!trimmed.includes(",") && !trimmed.includes("\t") && !trimmed.includes(";")) {
+  // A .csv with one column has no separator to show it. It is a table only under a heading: a list without one
+  // would send its first value out as the column's name
+  const oneColumn = /\.(csv|tsv)$/.test(lower) && isColumnHeading(trimmed.split(/\r?\n/, 1)[0].replace(/^"|"$/g, ""));
+  if (!oneColumn && !trimmed.includes(",") && !trimmed.includes("\t") && !trimmed.includes(";")) {
     return [parsePlainTextData(text, filename.replace(/\.[^.]+$/, "") || "TextData")];
   }
   return [parseDelimitedText(text, filename.replace(/\.[^.]+$/, "") || "Sheet1")];
