@@ -9859,3 +9859,16 @@ test("196. MCP files can be added and fetched with the web sign-in, and a key of
     srv.close();
   }
 });
+
+test("197. A column heading saved once as a hidden word doesn't rename that heading, a real hidden word still does", async () => {
+  const { SwaparangState } = await import("../src/cache.js");
+  const { encodeText, encodeValue } = await import("../src/encoder.js");
+  const state = new SwaparangState({ salt: "t" });
+  // saved without the in-memory "only a guess" mark, as every record is after a restart
+  const city = encodeValue("City", "QuasiIdentifier", state);
+  const word = encodeValue("Nightjar", "QuasiIdentifier", state);
+  assert.notEqual(city, "City");
+  const out = (await encodeText("City,Team\nPune,Nightjar", state)).cloaked;
+  assert.ok(out.startsWith("City,Team"), out);
+  assert.ok(out.includes(word) && !out.includes("Nightjar"), out);
+});
