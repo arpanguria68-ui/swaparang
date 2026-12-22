@@ -64,6 +64,9 @@ services:
       - SWAPARANG_TURNSTILE_SECRET=${SWAPARANG_TURNSTILE_SECRET:-${CLOAK_TURNSTILE_SECRET:-}}
       # Public front page with a request-access form at / for signed-out visitors (1 = on)
       - SWAPARANG_LANDING=${SWAPARANG_LANDING:-${CLOAK_LANDING:-}}
+      # invite emails through Resend (both, or approval by email stays off)
+      - SWAPARANG_RESEND_API_KEY=${SWAPARANG_RESEND_API_KEY:-}
+      - SWAPARANG_EMAIL_FROM=${SWAPARANG_EMAIL_FROM:-}
       - SWAPARANG_GUEST=${SWAPARANG_GUEST:-${CLOAK_GUEST:-}}
       - SWAPARANG_GUEST_BUDGET_USD=${SWAPARANG_GUEST_BUDGET_USD:-${CLOAK_GUEST_BUDGET_USD:-15}}
       # Requests per visitor per minute, all routes (0 = off)

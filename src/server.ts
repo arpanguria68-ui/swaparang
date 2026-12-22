@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import "./legacy-names.js"; // first: old CLOAK_* settings are adopted before any module reads its own
 import { AccessRequests } from "./access-requests.js";
+import { resendFromEnv, type SendEmail } from "./email.js";
 import { pathOrLegacy } from "./legacy-names.js";
 import { mountLegal } from "./legal.js";
 import cors from "cors";
@@ -12,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BatchJobManager, DatasetStore } from "./batch.js";
-import { LoginThrottle, RequestLimiter, SESSION_COOKIE, SessionStore, UserStore, clearedSessionCookie, readCookie, sessionCookie, type SessionUser } from "./auth.js";
+import { LoginThrottle, RequestLimiter, SESSION_COOKIE, SessionStore, UserStore, INVITE_HOURS, clearedSessionCookie, readCookie, sessionCookie, type SessionUser } from "./auth.js";
 import { SwaparangState, hmacKey } from "./cache.js";
 import { openAiColumnClassifier, type ColumnClassifier } from "./column-model.js";
 import { mountMcpHttp } from "./mcp-http.js";
@@ -130,6 +131,8 @@ export function createApp(opts?: {
   oidc?: OidcConfig | null;
   /** sign-in providers in place of the ones from the environment (tests) */
   ssoProviders?: SsoProvider[];
+  /** sends invite emails; default: Resend, when SWAPARANG_RESEND_API_KEY and SWAPARANG_EMAIL_FROM are set */
+  sendEmail?: SendEmail;
   /** users file; null = memory only. Default: next to the vault, or SWAPARANG_USERS_PATH */
   usersPath?: string | null;
   /** gateway connections + internal keys file; null = memory only. Default: next to the vault, or SWAPARANG_GATEWAY_PATH */
@@ -847,6 +850,24 @@ export function createApp(opts?: {
     else res.status(status).json({ error });
   });
 
+  // Approving a request for access emails a one-time link; the person sets their own password with it. The link
+  // is built from the configured public address only, never from the request's Host header.
+  const sendEmail = opts?.sendEmail ?? resendFromEnv(process.env);
+  const inviteBase = publicUrl();
+  const emailInvites = !!(sendEmail && inviteBase && accessRequests && !authOff);
+  app.post("/api/invite/accept", (req, res) => {
+    res.setHeader("cache-control", "no-store");
+    try {
+      const user = userStore.acceptInvite(req.body?.code, req.body?.password);
+      sessions.revokeUser(user.id);
+      startSession(req, res, user.id);
+      res.json({ ok: true, username: user.username });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+  app.get("/invite", (_req, res) => appPage(res, "invite.html"));
+
   app.post("/api/auth/logout", (req, res) => {
     sessions.revoke(readCookie(req.headers.cookie, SESSION_COOKIE));
     res.setHeader("Set-Cookie", clearedSessionCookie());
@@ -1089,7 +1110,29 @@ export function createApp(opts?: {
 
   // Requests for access from the front page: read by admins, deleted once answered
   app.get("/api/access-requests", requireAdmin, (_req, res) => {
-    res.json({ enabled: !!accessRequests, requests: accessRequests?.list() ?? [] });
+    res.json({ enabled: !!accessRequests, emails: emailInvites, requests: accessRequests?.list() ?? [] });
+  });
+  app.post("/api/access-requests/:id/approve", requireAdmin, async (req, res) => {
+    const request = accessRequests?.list().find((r) => r.id === String(req.params.id));
+    if (!emailInvites || !request) {
+      res.status(404).json({ error: emailInvites ? "That request is gone already." : "Email invites aren't set up on this server." });
+      return;
+    }
+    let made: ReturnType<typeof userStore.invite> | undefined;
+    try {
+      made = userStore.invite(request.email, signup.monthlyLimit || undefined);
+      await sendEmail!({
+        to: request.email,
+        subject: "Your Swaparang account",
+        text: `You asked for access to Swaparang, and it's ready.\n\nSet your password here (the link works once, for ${INVITE_HOURS} hours):\n${inviteBase}/invite#${made.code}\n\nYour username: ${made.username}\n\nDidn't ask for this? Ignore this email.`
+      });
+      accessRequests!.remove(request.id);
+      res.json({ ok: true, username: made.username });
+    } catch (err) {
+      // nothing was sent: don't leave an account nobody can enter
+      if (made?.isNew) userStore.delete(made.id);
+      res.status(made ? 502 : 409).json({ error: (err as Error).message });
+    }
   });
   app.delete("/api/access-requests/:id", requireAdmin, (req, res) => {
     if (!accessRequests?.remove(String(req.params.id))) {

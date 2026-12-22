@@ -28,6 +28,10 @@ export interface User {
   monthlyLimit?: number;
   /** turned off by an admin: no sign-in, keys refused */
   disabled?: boolean;
+  /** where the invite for this account was emailed */
+  email?: string;
+  /** an invite not yet used: the code's hash and when it stops working */
+  invite?: { hash: string; expires: number };
   /** the password was set by an admin: the person picks their own before anything else works */
   mustChangePassword?: boolean;
   /** second step at sign-in: the authenticator secret (encrypted), the last code's time step, hashes of unused recovery codes */
@@ -48,7 +52,10 @@ export interface SessionUser {
   recoveryLeft?: number;
 }
 
-export type PublicUser = Omit<User, "passwordHash" | "twoStep">;
+export type PublicUser = Omit<User, "passwordHash" | "twoStep" | "invite">;
+
+export const INVITE_HOURS = 72;
+const inviteHash = (code: string) => crypto.createHash("sha256").update(code).digest("hex");
 
 const SCRYPT_KEYLEN = 32;
 const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 };
@@ -107,7 +114,7 @@ export class UserStore {
   }
 
   list(): Array<Omit<PublicUser, "oidc"> & { sso?: { email?: string; provider?: string }; twoStep?: boolean }> {
-    return this.users.map(({ passwordHash: _h, oidc, twoStep, ...u }) => ({ ...u, ...(twoStep ? { twoStep: true } : {}), ...(oidc ? { sso: { email: oidc.email, provider: oidc.provider } } : {}) }));
+    return this.users.map(({ passwordHash: _h, oidc, twoStep, invite, ...u }) => ({ ...u, ...(invite ? { invited: true } : {}), ...(twoStep ? { twoStep: true } : {}), ...(oidc ? { sso: { email: oidc.email, provider: oidc.provider } } : {}) }));
   }
 
   /** an admin sets a person's monthly call limit (0 = none) */
@@ -181,6 +188,42 @@ export class UserStore {
     return user;
   }
 
+  /**
+   * An account for an invited address, or a fresh code for one that never used its invite. The code goes in the
+   * emailed link and only its hash is kept. No password works until the person has set one with it.
+   */
+  invite(email: string, monthlyLimit?: number): { id: string; username: string; code: string; isNew: boolean } {
+    const known = this.users.find((u) => (u.email ?? u.oidc?.email)?.toLowerCase() === email.toLowerCase());
+    if (known && !known.invite) throw new Error("That address already has an account.");
+    const code = crypto.randomBytes(32).toString("base64url");
+    const invite = { hash: inviteHash(code), expires: Date.now() + INVITE_HOURS * 3_600_000 };
+    if (known) {
+      known.invite = invite;
+      this.persist();
+      return { id: known.id, username: known.username, code, isNew: false };
+    }
+    if (this.users.length >= 500) throw new Error("At most 500 users.");
+    let base = email.split("@")[0].replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 28);
+    if (base.length < 3) base = `${base}-user`;
+    let username = base;
+    for (let i = 2; this.findByName(username); i++) username = `${base}-${i}`;
+    const user: User = { id: `usr-${crypto.randomBytes(6).toString("hex")}`, username, role: "user", passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")), createdAt: new Date().toISOString(), email, invite, ...(monthlyLimit ? { monthlyLimit } : {}) };
+    this.users.push(user);
+    this.persist();
+    return { id: user.id, username, code, isNew: true };
+  }
+
+  /** the person sets their password with the emailed code, once */
+  acceptInvite(code: unknown, password: unknown): User {
+    const hash = typeof code === "string" ? inviteHash(code) : "";
+    const user = this.users.find((u) => u.invite?.hash === hash);
+    if (!user || user.disabled || user.invite!.expires < Date.now()) throw new Error("This invite link has expired or was already used. Ask for access again.");
+    user.passwordHash = hashPassword(validatePassword(password));
+    delete user.invite;
+    this.persist();
+    return user;
+  }
+
   /** temporary: someone else chose this password, so it has to be replaced at the first sign-in */
   create(input: { username?: unknown; password?: unknown; role?: unknown }, opts: { temporary?: boolean } = {}): PublicUser {
     const username = validateUsername(input.username);
@@ -211,6 +254,7 @@ export class UserStore {
     user.passwordHash = hashPassword(next);
     // an account that signs in through a provider never types this password, so it can't be held up by it
     user.mustChangePassword = (opts.temporary && !user.oidc) || undefined;
+    delete user.invite; // a password set by other means ends an unused invite link
     this.persist();
   }
 
