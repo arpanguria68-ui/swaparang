@@ -178,7 +178,7 @@ export function mountOAuth(app: Express, deps: OAuthDeps): { origin: (req: Reque
   });
 
   // ------------------------------------------------------------- authorize (browser)
-  const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+  const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${esc(title)}</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}
 .card{max-width:420px;width:100%;background:#161b22;border:1px solid #30363d;border-radius:12px;padding:24px}
 h1{font-size:18px;margin:0 0 12px}p{color:#9da7b3;margin:8px 0}label{display:block;margin:12px 0 4px;font-size:13px}
