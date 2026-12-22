@@ -10067,3 +10067,41 @@ test("203. A registered company named in running text is hidden and comes back",
   assert.match(cloaked, /^She works at .+ in accounts\nThe offer is limited\nBilled by .+ today$/);
   assert.equal(decodeText(cloaked, st).restored, text);
 });
+
+test("204. MCP: plain answers for damaged and empty files, unscrambled column shapes, any-language file names, no server folders", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-fx-"));
+  const { app } = createApp({ auth: "on", salt: "fx", persistPath: path.join(dir, "v.enc"), persistPassphrase: "local-test-only", workspaceDir: path.join(dir, "ws"), usersPath: path.join(dir, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), guest: false });
+  const srv: any = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const client = new Client({ name: "t", version: "1" });
+  try {
+    const post = (url: string, body: unknown, cookie = "") => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const admin = (await post("/api/auth/setup", { username: "admin", password: "local-test-only-1" })).headers.get("set-cookie")!.split(";")[0];
+    const put = async (name: string, content: string) => {
+      const f = new FormData();
+      f.append("file", new Blob([content]), name);
+      return (await fetch(`${base}/api/workspace/files`, { method: "POST", headers: { cookie: admin }, body: f })).status;
+    };
+    assert.equal(await put("ग्राहक सूची.csv", "Full Name,Account Number,City\nAarav Sharma,50100482913377,Nashik\n"), 200);
+    assert.equal(await put("e.csv", ""), 200);
+    assert.equal(await put("b.xlsx", "not a zip"), 200);
+    const con: any = await (await post("/api/gateway/connections", { kind: "custom", name: "Mock", baseUrl: "http://127.0.0.1:9/v1", apiKey: "sk-test", defaultModel: "m" }, admin)).json();
+    const { secret }: any = await (await post("/api/gateway/keys", { name: "t", connectionId: con.connection.id }, admin)).json();
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${secret}` } } }));
+    const call = async (name: string, args: Record<string, unknown> = {}) => ((await client.callTool({ name, arguments: args })) as any).content[0].text as string;
+    assert.match(await call("swaparang_file", { path: "ग्राहक सूची.csv" }), /Full Name,Account Number,City/);
+    const ask = await call("ask_column_rules", { path: "ग्राहक सूची.csv", columns: "all" });
+    assert.ok(ask.includes("Aaaaa Aaaaaa") && ask.includes("00000000000000") && !ask.includes("Aarav"), ask);
+    assert.match(await call("set_column_rules", { path: "ग्राहक सूची.csv", rules: [{ column: "City", action: "keep" }], remember: false }), /stays hidden/);
+    assert.match(await call("swaparang_file", { path: "e.csv" }), /empty/);
+    assert.match(await call("swaparang_file", { path: "b.xlsx" }), /damaged/);
+    const all = (await call("swaparang_status")) + (await call("reveal_to_file", { path: "out.txt", content: "x" }));
+    assert.ok(!all.includes(path.basename(dir)) && all.includes("Saved out.txt"), all);
+  } finally {
+    await client.close().catch(() => undefined);
+    srv.close();
+  }
+});

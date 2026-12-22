@@ -68,7 +68,7 @@ class HttpError extends Error {
 }
 
 const MAX_UPLOAD = 50 * 1024 * 1024;
-const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,119}$/;
+const SAFE_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._()-]{0,119}$/u;
 
 export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () => number; close: () => Promise<void>; mountFiles: (prefix: string, ownerOf: (req: Request, res: Response) => string) => void } {
   const { store } = deps;
@@ -172,6 +172,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
     };
     const server = createSwaparangMcpServer({
       state: deps.vaultFor(key.owner),
+      hidePaths: true,
       roots: [workspaceOf(key.owner)],
       rules: deps.rulesFor(key.owner),
       schemaStore: deps.schemaStoreFor(key.owner),
@@ -202,7 +203,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
 
   const safeName = (raw: unknown) => {
     const name = path.basename(String(raw ?? "")).trim();
-    if (!SAFE_NAME.test(name)) throw new HttpError(400, "File names may use letters, digits, spaces and . _ ( ) - (up to 120 characters).");
+    if (!SAFE_NAME.test(name) || Buffer.byteLength(name) > 240) throw new HttpError(400, "File names may use letters, digits, spaces and . _ ( ) - (up to 120 characters).");
     return name;
   };
   const listDir = (dir: string) =>
@@ -210,7 +211,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
       const st = fs.statSync(path.join(dir, d.name));
       return { name: d.name, bytes: st.size, modified: st.mtime.toISOString() };
     });
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD, files: 1, fields: 0 } }).single("file");
+  const upload = multer({ storage: multer.memoryStorage(), ...({ defParamCharset: "utf8" } as object) /* file names are utf-8; missing from the types */, limits: { fileSize: MAX_UPLOAD, files: 1, fields: 0 } }).single("file");
 
   /** `ownerOf` says whose workspace a request is for: the key's owner, or the signed-in person */
   const mountFiles = (prefix: string, ownerOf: (req: Request, res: Response) => string) => {
