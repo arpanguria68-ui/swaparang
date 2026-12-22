@@ -146,6 +146,12 @@ export const SECRET_PATTERNS: PatternSpec[] = [
 ];
 
 const PATTERNS: PatternSpec[] = [
+  {
+    // a registered company by its legal ending: an employer or client named in running text points at a person
+    concept: "CompanyName",
+    regex: /\b(?!(?:The|A|An|At|In|On|For|From|To|By|With|And|Of|Our|My|His|Her|Their|Dear|Employer|Company|Client|M\/s)\b)(?:\p{Lu}[\p{L}\p{N}&'’.-]*[^\S\r\n]+(?:(?:&|and|of)[^\S\r\n]+)?){1,5}(?:Pvt\.?[^\S\r\n]+Ltd|Private[^\S\r\n]+Limited|LLP|Ltd)(?![\p{L}\p{N}])/gu,
+    baseConfidence: 0.85
+  },
   ...SECRET_PATTERNS,
   {
     concept: "Secret",
