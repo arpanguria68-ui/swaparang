@@ -114,6 +114,35 @@ export function jsonlAudit(file: string, maxBytes = 20 * 1024 * 1024): (r: Audit
   };
 }
 
+/** The newest lines of an audit file, newest first; only the end of the file is read */
+export function recentAudit(file: string, keep: (r: AuditRecord & { keyId?: string }) => boolean, limit = 100, maxBytes = 512 * 1024): Array<AuditRecord & { keyId?: string }> {
+  let tail: string;
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      const buf = Buffer.alloc(Math.min(size, maxBytes));
+      fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+      tail = buf.toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return []; // no tool call yet
+  }
+  const out: Array<AuditRecord & { keyId?: string }> = [];
+  const lines = tail.split("\n");
+  for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
+    try {
+      const r = JSON.parse(lines[i]);
+      if (r && keep(r)) out.push(r);
+    } catch {
+      // the empty last line, or the cut first one
+    }
+  }
+  return out;
+}
+
 function globToRegex(g: string): RegExp {
   return new RegExp(`^${g.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
 }

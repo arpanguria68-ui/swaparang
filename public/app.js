@@ -2834,8 +2834,25 @@ function renderTrafficTracing(t) {
   el.textContent = `Traces: ${parts.join(" · ")}. ${t.langfuse || t.langsmith ? "Each call is sent there with stand-ins only." : "Set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or LANGSMITH_TRACING=true and LANGSMITH_API_KEY, on the server to send each call there too."}`;
 }
 
+async function loadMcpActivity() {
+  const el = document.getElementById("mcpCalls");
+  if (!el) return;
+  const res = await fetch("/api/mcp/activity").catch(() => null);
+  if (!res?.ok) return;
+  const { scope, calls } = await res.json();
+  const everyone = scope === "everyone";
+  const cell = (v, cls = "") => `<td${cls ? ` class="${cls}"` : ""}>${escapeHtml(v)}</td>`;
+  const outcome = { ok: "Worked", error: "Failed", denied: "Blocked by policy", guardrail_blocked: "Blocked by a guardrail" };
+  el.innerHTML = calls.length
+    ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>When</th>${everyone ? "<th>User</th>" : ""}<th>Key</th><th>Tool</th><th>Result</th><th class="num">Values hidden</th><th class="num">Time</th></tr></thead><tbody>${calls
+        .map((c) => `<tr>${cell(new Date(c.at).toLocaleString())}${everyone ? cell(c.user) : ""}${cell(c.key)}${cell(c.tool)}${cell(outcome[c.outcome] || c.outcome, c.outcome === "ok" ? "" : "bad-num")}${cell(c.hidden.toLocaleString(), "num")}${cell(`${(c.ms / 1000).toFixed(1)} s`, "num")}</tr>`)
+        .join("")}</tbody></table></div>`
+    : `<div class="subtitle">No MCP calls yet. Connect an app under Keys &amp; connections.</div>`;
+}
+
 async function loadTraffic() {
   if (TRAFFIC.busy) return;
+  loadMcpActivity();
   TRAFFIC.busy = true;
   try {
     const res = await fetch("/api/gateway/traffic?limit=200");

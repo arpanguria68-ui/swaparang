@@ -9935,3 +9935,32 @@ test("198. Approving a request emails a one-time link; the person sets a passwor
     delete process.env.SWAPARANG_LANDING;
   }
 });
+
+test("199. MCP activity: people see their own tool calls, admins see everyone's, and only names and counts", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-act-"));
+  let srv: any;
+  try {
+    const { app } = createApp({ auth: "on", salt: "t", persistPath: path.join(dir, "vault.enc"), persistPassphrase: "local-test-only", usersPath: path.join(dir, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), guest: false });
+    srv = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const post = (url: string, body: unknown, cookie = "") => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
+    const admin = cookieOf(await post("/api/auth/setup", { username: "admin", password: "local-test-only-1" }));
+    await post("/api/users", { username: "asha", password: "local-test-only-2" }, admin);
+    const asha = cookieOf(await post("/api/auth/login", { username: "asha", password: "local-test-only-2" }));
+    assert.equal((await post("/api/auth/password", { current: "local-test-only-2", next: "local-test-only-3" }, asha)).status, 200);
+    const get = async (url: string, cookie: string) => (await fetch(base + url, { headers: { cookie } })).json() as Promise<any>;
+    assert.deepEqual((await get("/api/mcp/activity", admin)).calls, []);
+    const users = (await get("/api/users", admin)).users;
+    const line = (actor: string, tool: string) => JSON.stringify({ ts: new Date().toISOString(), actor, tool, outcome: "ok", ms: 12, protected: { Name: 2, Email: 1 }, file: { ext: ".csv", bytes: 9, pathHash: "h" }, keyId: "gone" }) + "\n";
+    fs.writeFileSync(path.join(dir, "mcp-audit.jsonl"), line(users[0].id, "list_files") + "not json\n" + line(users[1].id, "swaparang_file"));
+    const all = (await get("/api/mcp/activity", admin)).calls;
+    assert.deepEqual(all.map((c: any) => [c.user, c.tool, c.hidden, c.key]), [["asha", "swaparang_file", 3, "removed key"], ["admin", "list_files", 3, "removed key"]]);
+    assert.deepEqual(Object.keys(all[0]).sort(), ["at", "hidden", "key", "ms", "outcome", "tool", "user"]);
+    assert.deepEqual((await get("/api/mcp/activity", asha)).calls.map((c: any) => c.user), ["asha"]);
+    assert.equal((await fetch(`${base}/api/mcp/activity`)).status, 401);
+  } finally {
+    srv?.close();
+  }
+});
