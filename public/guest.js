@@ -198,12 +198,13 @@
     if ($("setStatus")) $("setStatus").textContent = t;
   };
   $("setClearVault")?.addEventListener("click", async () => {
+    if (!(await ask("Clear your stand-ins?", "Replies still waiting on them can't be turned back into real values. This can't be undone.", "Clear stand-ins", { danger: true }))) return;
     const res = await fetch("/api/vault/clear", { method: "POST" });
     status(res.ok ? "Your stand-ins are cleared." : "Couldn't clear them. Try again.");
     if (typeof window.refreshHealth === "function") window.refreshHealth();
   });
   $("setReset")?.addEventListener("click", async () => {
-    if (!confirm("Reset your sandbox? Your stand-ins, guardrails, hidden words and document settings go back to the start.")) return;
+    if (!(await ask("Reset your sandbox?", "Your stand-ins, guardrails, hidden words and document settings go back to the start.", "Reset sandbox", { danger: true }))) return;
     const res = await fetch("/api/guest/reset", { method: "POST" });
     if (!res.ok) return status("Couldn't reset it. Try again.");
     status("Your sandbox is back to the start.");

@@ -281,11 +281,11 @@ function generateMockCloakedAnswer(cloakedUserPrompt: string): string {
   const names = [...cloakedUserPrompt.matchAll(/"(?:Full Name|Customer Name|Name)"\s*:\s*"([^"]+)"/gi)].map((m) => m[1]);
 
   if (rowMatches.length === 0 && names.length === 0) {
-    return `Simulated cloaked response: Processed query "${cloakedUserPrompt.slice(0, 120)}". No uncloaked PII was observed in the request.`;
+    return `Practice reply to "${cloakedUserPrompt.slice(0, 120)}". No personal data was seen in the request.`;
   }
 
   const lines: string[] = [];
-  lines.push("Summary from cloaked records (mock LLM saw ONLY synthetic tokens):");
+  lines.push("Summary from the practice model, which saw only stand-ins:");
   const top = rowMatches.slice(0, 4);
   if (top.length > 0) {
     for (const line of top) {
@@ -304,7 +304,7 @@ function generateMockCloakedAnswer(cloakedUserPrompt: string): string {
       lines.push(`- ${parts.join(" ")}`);
     }
   } else {
-    lines.push(`- Matched synthetic profiles: ${names.slice(0, 3).join(", ") || emails.slice(0, 3).join(", ") || phones.slice(0, 3).join(", ")}`);
+    lines.push(`- Matching people: ${names.slice(0, 3).join(", ") || emails.slice(0, 3).join(", ") || phones.slice(0, 3).join(", ")}`);
   }
 
   return lines.join("\n");

@@ -76,7 +76,7 @@ function renderVisualProof(data) {
   }
   if (kpiSourceMatch) {
     const matched = s.sourceIntegrityMatch === true;
-    kpiSourceMatch.textContent = matched ? "100% CRYPTO MATCH" : s.sourceIntegrityMatch === false ? "MISMATCH" : "N/A";
+    kpiSourceMatch.textContent = matched ? "SAME" : s.sourceIntegrityMatch === false ? "DIFFERENT" : "N/A";
     kpiSourceMatch.style.color = matched ? "var(--good-ink)" : "var(--warn-ink)";
   }
   if (kpiSourceSub) {
@@ -87,7 +87,7 @@ function renderVisualProof(data) {
     kpiFidelity.style.color = s.mismatchedCells === 0 ? "var(--good-ink)" : "var(--warn-ink)";
   }
   if (kpiSpeedSub) {
-    kpiSpeedSub.textContent = `${s.rowCount} rows | encode ${s.encodeMs}ms | decode ${s.decodeMs}ms`;
+    kpiSpeedSub.textContent = `${s.rowCount} rows | hide ${s.encodeMs}ms | restore ${s.decodeMs}ms`;
   }
 
   const colBody = document.getElementById("columnBreakdownBody");
@@ -134,7 +134,7 @@ function renderVisualProof(data) {
           status = "ONE-WAY";
           pill = "warn";
         } else if (origStr.trim() === decStr.trim()) {
-          status = changed ? "CLOAKED + MATCHED" : "PASSTHROUGH";
+          status = changed ? "RESTORED" : "NOT HIDDEN";
           pill = changed ? "ok" : "muted";
         } else {
           status = "MISMATCH";
@@ -154,7 +154,7 @@ function renderVisualProof(data) {
     diffBody.innerHTML =
       rowsHtml.length > 0
         ? rowsHtml.join("")
-        : `<tr><td colspan="6" style="color:var(--muted);">No changed cells in preview rows (uncheck "Show cloaked/changed cells only" to inspect all cells).</td></tr>`;
+        : `<tr><td colspan="6" style="color:var(--muted);">No changed cells in preview rows (untick "Only cells that changed" to see them all).</td></tr>`;
   }
 }
 
@@ -436,13 +436,13 @@ fileInput.addEventListener("change", async () => {
 });
 
 document.getElementById("clearVaultBtn").addEventListener("click", async () => {
-  if (!window.confirm("Clear the stand-ins remembered for your account? Replies still waiting on them can't be turned back into real values. This can't be undone.")) return;
+  if (!(await ask("Clear your stand-ins?", "Replies still waiting on them can't be turned back into real values. This can't be undone.", "Clear stand-ins", { danger: true }))) return;
   const status = document.getElementById("clearVaultStatus");
   const res = await fetch("/api/vault/clear", { method: "POST" }).catch(() => null);
   status.className = `guard-status ${res?.ok ? "ok" : "error"}`;
   status.textContent = res?.ok ? "Cleared. New messages get new stand-ins." : "Not cleared. Check your connection and try again.";
   if (!res?.ok) return;
-  document.getElementById("cacheStatusLabel").textContent = "Vault & Caches cleared";
+  document.getElementById("cacheStatusLabel").textContent = "Stand-ins cleared";
   refreshHealth();
 });
 
@@ -456,7 +456,7 @@ async function exportCloaked(format) {
   xlsxBtn.disabled = true;
   if (payloadBtn) payloadBtn.disabled = true;
   activeBtn.textContent = `Exporting ${format.toUpperCase()}...`;
-  if (uploadStatusLabel) uploadStatusLabel.textContent = `Cloaking & preparing ${format.toUpperCase()} download...`;
+  if (uploadStatusLabel) uploadStatusLabel.textContent = `Hiding personal data and preparing the ${format.toUpperCase()} download...`;
 
   try {
     // Use completed batch job cache if available for instant zero-rework download
@@ -464,7 +464,7 @@ async function exportCloaked(format) {
       const batchRes = await fetch(`/api/batch/${lastBatchJobId}/download?format=${encodeURIComponent(format)}`);
       if (batchRes.ok) {
         const blob = await batchRes.blob();
-        const outName = format === "payload" ? "cloaked-payload.json" : `cloaked-output.${format}`;
+        const outName = format === "payload" ? "with-stand-ins.json" : `with-stand-ins.${format}`;
         triggerBlobDownload(blob, outName);
         if (uploadStatusLabel) uploadStatusLabel.textContent = `Downloaded ${outName} (${blob.size} bytes, cached from batch)`;
         return;
@@ -488,7 +488,7 @@ async function exportCloaked(format) {
       throw new Error(errJson.error || `Export failed (${res.status})`);
     }
     const blob = await res.blob();
-    const outName = format === "payload" ? "cloaked-payload.json" : `cloaked-output.${format}`;
+    const outName = format === "payload" ? "with-stand-ins.json" : `with-stand-ins.${format}`;
     triggerBlobDownload(blob, outName);
     if (uploadStatusLabel) uploadStatusLabel.textContent = `Downloaded ${outName} (${blob.size} bytes)`;
     refreshHealth();
@@ -514,7 +514,7 @@ async function runRoundtripCheck() {
   if (quickBtn) quickBtn.disabled = true;
   btn.textContent = "Batch Processing...";
   const batchSize = Number(batchSizeSelect?.value) || 500;
-  if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Starting batched encode + decode (${batchSize} rows/batch)...`;
+  if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Hiding and restoring (${batchSize} rows/batch)...`;
   if (batchProgressWrap) batchProgressWrap.style.display = "block";
   if (batchProgressBar) batchProgressBar.style.width = "0%";
   if (batchProgressText) batchProgressText.textContent = "Starting batch job...";
@@ -584,7 +584,7 @@ async function runRoundtripCheck() {
         ? `traced (${data.langsmith.traceId.slice(0, 8)})`
         : data.langsmith?.error || "local spans";
       roundtripStatusLabel.textContent =
-        `PayloadHMAC=${allOk ? "VERIFIED" : "FAILED"} | Before<->After=${allCryptoMatch ? "MATCH" : "CHECK"} | ` +
+        `Seal: ${allOk ? "verified" : "failed"} | Before and after: ${allCryptoMatch ? "same" : "check"} | ` +
         `Exact=${totalExact} | Mismatches=${totalMismatch} | Langfuse=${lfStatus} | LangSmith=${lsStatus}`;
     }
 
@@ -639,11 +639,11 @@ async function runRoundtripCheck() {
 async function exportDecoded(format) {
   try {
     if (lastBatchJobId) {
-      if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Preparing decoded ${format.toUpperCase()} download from batch ${lastBatchJobId}...`;
+      if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Preparing the restored ${format.toUpperCase()} download from batch ${lastBatchJobId}...`;
       const res = await fetch(`/api/batch/${lastBatchJobId}/download?format=${encodeURIComponent(`decoded-${format}`)}`);
       if (res.ok) {
         const blob = await res.blob();
-        const outName = `decoded-output.${format}`;
+        const outName = `restored.${format}`;
         triggerBlobDownload(blob, outName);
         if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Downloaded ${outName} (${blob.size} bytes)`;
         return;
@@ -655,9 +655,9 @@ async function exportDecoded(format) {
       const jobId = await runRoundtripCheck();
       if (jobId) {
         const res = await fetch(`/api/batch/${jobId}/download?format=${encodeURIComponent(`decoded-${format}`)}`);
-        if (!res.ok) throw new Error(`Decode export failed (${res.status})`);
+        if (!res.ok) throw new Error(`Could not restore it (${res.status})`);
         const blob = await res.blob();
-        const outName = `decoded-output.${format}`;
+        const outName = `restored.${format}`;
         triggerBlobDownload(blob, outName);
         if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Downloaded ${outName} (${blob.size} bytes)`;
         return;
@@ -677,14 +677,14 @@ async function exportDecoded(format) {
     });
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.error || `Decode export failed (${res.status})`);
+      throw new Error(errJson.error || `Could not restore it (${res.status})`);
     }
     const blob = await res.blob();
-    const outName = `decoded-output.${format}`;
+    const outName = `restored.${format}`;
     triggerBlobDownload(blob, outName);
     if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Downloaded ${outName} (${blob.size} bytes)`;
   } catch (err) {
-    if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Decode download error: ${err.message}`;
+    if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Restore failed: ${err.message}`;
   }
 }
 
@@ -714,7 +714,7 @@ document.getElementById("decodePayloadFileInput")?.addEventListener("change", as
     const parsed = JSON.parse(await file.text());
     const payloads = parsed.multiSheet && Array.isArray(parsed.sheets)
       ? parsed.sheets
-      : [{ sheetName: "Decoded", payload: parsed }];
+      : [{ sheetName: "Restored", payload: parsed }];
     lastRoundtripPayloads = payloads;
 
     const res = await fetch("/api/decode", {
@@ -723,10 +723,10 @@ document.getElementById("decodePayloadFileInput")?.addEventListener("change", as
       body: JSON.stringify({ payloads, allowHybridFuzzy: activeVariant !== "v1" })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Decode failed (${res.status})`);
+    if (!res.ok) throw new Error(data.error || `Could not restore it (${res.status})`);
 
     if (roundtripStatusLabel) {
-      roundtripStatusLabel.textContent = `Decoded ${file.name}: ${data.sheets.length} sheet(s) verified`;
+      roundtripStatusLabel.textContent = `Restored ${file.name}: ${data.sheets.length} sheet(s) checked`;
     }
     if (observabilityBox) {
       observabilityBox.textContent = JSON.stringify(
@@ -746,7 +746,7 @@ document.getElementById("decodePayloadFileInput")?.addEventListener("change", as
       );
     }
   } catch (err) {
-    if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Payload decode error: ${err.message}`;
+    if (roundtripStatusLabel) roundtripStatusLabel.textContent = `Restore failed: ${err.message}`;
   }
 });
 
@@ -807,12 +807,12 @@ document.getElementById("runBtn").addEventListener("click", async () => {
     document.getElementById("cacheStatusLabel").textContent =
       `${t.cacheStatus.cacheReason} (promptHit=${t.cacheStatus.promptCacheHit}, ansHit=${t.cacheStatus.answerCacheHit})`;
     document.getElementById("timingLabel").textContent =
-      `total ${t.timingsMs.total}ms (cloak=${t.timingsMs.profileAndCloak}ms, retrieve=${t.timingsMs.retrieve}ms, llm=${t.timingsMs.llmCall}ms, decode=${t.timingsMs.decode}ms)`;
+      `total ${t.timingsMs.total}ms (hide=${t.timingsMs.profileAndCloak}ms, retrieve=${t.timingsMs.retrieve}ms, llm=${t.timingsMs.llmCall}ms, restore=${t.timingsMs.decode}ms)`;
     document.getElementById("retrievedLabel").textContent =
       `rows [${t.retrievedRowIndices.map((i) => i + 1).join(", ")}] | cols: ${t.prunedColumns.join(", ")}`;
 
     document.getElementById("cloakedQueryBox").textContent =
-      `Cloaked Prompt Sent Locally:\n${t.cloakedQuery}\n\nCitations Verified: ${JSON.stringify(t.citations)}\nResidual Warnings: ${JSON.stringify(t.residualFakeWarnings)}`;
+      `Your question, as sent:\n${t.cloakedQuery}\n\nCitations Verified: ${JSON.stringify(t.citations)}\nStand-ins left in the reply: ${JSON.stringify(t.residualFakeWarnings)}`;
     document.getElementById("outboundBox").textContent = JSON.stringify(t.outboundPayload, null, 2);
     document.getElementById("restoredBox").textContent = t.restoredResponse;
     document.getElementById("rawReplyBox").textContent = t.rawModelResponse;
@@ -857,7 +857,7 @@ document.getElementById("runBtn").addEventListener("click", async () => {
     document.getElementById("restoredBox").textContent = `Error: ${err.message}`;
   } finally {
     runBtn.disabled = false;
-    runBtn.textContent = "Run Active Variant Pipeline";
+    runBtn.textContent = "Ask the AI";
   }
 });
 
@@ -870,10 +870,10 @@ refreshHealth();
 // ======================================================================
 const VIZ = {
   stages: [
-    { key: "cloak", label: "Profile + cloak", color: "var(--series-1)" },
+    { key: "cloak", label: "Find and hide", color: "var(--series-1)" },
     { key: "retrieve", label: "Retrieve", color: "var(--series-2)" },
     { key: "llm", label: "LLM call", color: "var(--series-3)" },
-    { key: "decode", label: "Decode", color: "var(--series-4)" }
+    { key: "decode", label: "Restore", color: "var(--series-4)" }
   ],
   fidelity: [
     { key: "exactMatchCells", label: "Exact match", color: "var(--series-1)" },
@@ -972,8 +972,8 @@ function renderEvalKpis(snapshot) {
   const sub = document.getElementById("evalSubtitle");
   if (sub) {
     sub.textContent = last
-      ? `${snapshot.total} run${snapshot.total === 1 ? "" : "s"} this session. Latest: run #${last.id} on ${last.variant.toUpperCase()} via ${last.provider}. No real or synthetic values are stored.`
-      : "Value-free metrics per run. No real or synthetic values are stored. Run a prompt to start.";
+      ? `${snapshot.total} run${snapshot.total === 1 ? "" : "s"} this session. Latest: run #${last.id} on ${last.variant.toUpperCase()} via ${last.provider}. No real values or stand-ins are stored.`
+      : "Numbers only. No real values or stand-ins are stored. Run a prompt to start.";
   }
   if (!last) {
     host.innerHTML = `<div class="viz-empty">No runs yet. Run the active variant pipeline to populate these metrics.</div>`;
@@ -982,7 +982,7 @@ function renderEvalKpis(snapshot) {
   const p = last.privacy;
   const tiles = [
     {
-      label: "Real PII on the wire",
+      label: "Real values sent",
       value: p.realValuesOnWire === 0 ? `0 ${statusChip("good", "Clean")}` : `${p.realValuesOnWire} ${statusChip("critical", "Leak")}`,
       sub:
         p.realValuesOnWire > 0
@@ -992,14 +992,14 @@ function renderEvalKpis(snapshot) {
           : `${sum.leakRuns} leaking run${sum.leakRuns === 1 ? "" : "s"} of ${sum.runs} this session`
     },
     {
-      label: "Unvaulted PII-shaped spans",
+      label: "Looks personal, not hidden",
       value: p.unvaultedPiiShapes === 0 ? `0 ${statusChip("good", "None")}` : `${p.unvaultedPiiShapes} ${statusChip("warning", "Review")}`,
       sub:
         p.unvaultedPiiShapes > 0
           ? `Shapes: ${p.unvaultedConcepts.join(", ")}`
           : last.cache.answerHit
           ? "Answer cache hit: nothing sent"
-          : `${p.fakesOnWire} synthetic tokens sent`
+          : `${p.fakesOnWire} stand-ins sent`
     },
     {
       label: "Restore rate",
@@ -1008,7 +1008,7 @@ function renderEvalKpis(snapshot) {
         last.restore.restoreRate === null
           ? last.cache.answerHit
             ? "Served from answer cache"
-            : "No synthetic tokens in the reply"
+            : "No stand-ins in the reply"
           : `${last.restore.fakesInReply} restored, ${last.restore.residualWarnings} unresolved`
     },
     {
@@ -1036,7 +1036,7 @@ function renderEvalKpis(snapshot) {
       value:
         last.guardrails.findings === 0
           ? `0 ${statusChip("good", "None")}`
-          : `${last.guardrails.findings} ${statusChip(last.guardrails.redactions > 0 ? "warning" : "good", last.guardrails.redactions > 0 ? "Redacted" : "Warned")}`,
+          : `${last.guardrails.findings} ${statusChip(last.guardrails.redactions > 0 ? "warning" : "good", last.guardrails.redactions > 0 ? "Removed" : "Warned")}`,
       sub: `${snapshot.guardrails?.blockedRequests ?? 0} blocked request${snapshot.guardrails?.blockedRequests === 1 ? "" : "s"}, ${snapshot.guardrails?.runsWithFindings ?? 0} runs with findings`
     },
     {
@@ -1208,7 +1208,7 @@ function renderVariantTable(byVariant) {
   }
   const cell = (v) => `<td class="num">${v}</td>`;
   host.innerHTML =
-    `<div class="table-wrap" style="max-height:none;margin-top:0;"><table class="data-table compact"><thead><tr><th>Variant</th><th class="num">Runs</th><th class="num" title="Median total latency">p50</th><th class="num" title="95th percentile total latency">p95</th><th class="num" title="Prompt or answer cache hits">Cache</th><th title="Runs with real PII on the wire">Leaks</th><th class="num" title="Synthetic tokens restored in replies">Restore</th><th class="num" title="Cited rows that were retrieved">Cites</th><th class="num" title="Share of rows x columns not sent">Ctx cut</th></tr></thead><tbody>` +
+    `<div class="table-wrap" style="max-height:none;margin-top:0;"><table class="data-table compact"><thead><tr><th>Variant</th><th class="num">Runs</th><th class="num" title="Median total latency">p50</th><th class="num" title="95th percentile total latency">p95</th><th class="num" title="Prompt or answer cache hits">Cache</th><th title="Runs that sent real values">Leaks</th><th class="num" title="Synthetic tokens restored in replies">Restore</th><th class="num" title="Cited rows that were retrieved">Cites</th><th class="num" title="Share of rows x columns not sent">Ctx cut</th></tr></thead><tbody>` +
     vs
       .map((v) => {
         const s = byVariant[v];
@@ -1229,7 +1229,7 @@ function renderFidelityChart(sheet) {
   host.innerHTML = "";
   const cols = s && Array.isArray(s.perColumnStats) ? s.perColumnStats : [];
   if (cols.length === 0) {
-    host.innerHTML = `<div class="viz-empty">Run "Encode + Decode Check" to see per-column round-trip fidelity.</div>`;
+    host.innerHTML = `<div class="viz-empty">Press "Run the check" in the Playground to see this.</div>`;
     return;
   }
   const W = Math.max(260, host.clientWidth || 480);
@@ -1273,7 +1273,7 @@ function renderFidelityChart(sheet) {
     hit.addEventListener("mousemove", (e) =>
       showTooltip(e, `${c.name} (${c.concept})`, [
         ...VIZ.fidelity.map((f) => ({ label: f.label, value: (c[f.key] || 0).toLocaleString(), color: f.color })),
-        { label: "Cells cloaked", value: (c.cloakedCells || 0).toLocaleString() },
+        { label: "Cells hidden", value: (c.cloakedCells || 0).toLocaleString() },
         { label: "Handling", value: c.handling }
       ])
     );
@@ -1339,6 +1339,7 @@ const GUARD_CATEGORY_LABEL = {
 };
 const GUARD_SCOPE_LABEL = { query: "Question", data: "Data", response: "Response" };
 const GUARD_ACTION_PILL = { block: "bad", redact: "warn", warn: "muted" };
+const GUARD_ACTION_LABEL = { block: "Block", redact: "Remove", warn: "Warn" };
 
 function renderGuardFindings(report, blockedRequest) {
   const host = document.getElementById("guardFindings");
@@ -1350,8 +1351,8 @@ function renderGuardFindings(report, blockedRequest) {
   }
   if (sub) {
     sub.textContent = report.blocked
-      ? `Request blocked by "${report.blockedBy}". Nothing was cloaked or sent.`
-      : `Latest run: ${report.totalFindings} finding${report.totalFindings === 1 ? "" : "s"}, ${report.redactions} redacted, ${report.warnings} warned`;
+      ? `Request blocked by "${report.blockedBy}". Nothing was sent.`
+      : `Latest run: ${report.totalFindings} finding${report.totalFindings === 1 ? "" : "s"}, ${report.redactions} removed, ${report.warnings} warned`;
   }
   const note = modelChecksNote(report.modelChecks);
   if (!report.findings || report.findings.length === 0) {
@@ -1366,7 +1367,7 @@ function renderGuardFindings(report, blockedRequest) {
           ? `${escapeHtml(f.sheet || "")} row ${Number(f.row) + 1} · ${escapeHtml(f.column || "")}`
           : GUARD_SCOPE_LABEL[f.scope] || f.scope;
       const detail = f.score !== undefined && f.score !== null ? `${escapeHtml(f.preview)} (score ${f.score})` : escapeHtml(f.preview);
-      return `<tr><td>${escapeHtml(f.ruleName)}</td><td>${escapeHtml(GUARD_CATEGORY_LABEL[f.category] || f.category)}</td><td>${where}</td><td><span class="pill ${GUARD_ACTION_PILL[f.action] || "muted"}">${escapeHtml(f.action)}</span></td><td class="guard-preview">${detail}</td></tr>`;
+      return `<tr><td>${escapeHtml(f.ruleName)}</td><td>${escapeHtml(GUARD_CATEGORY_LABEL[f.category] || f.category)}</td><td>${where}</td><td><span class="pill ${GUARD_ACTION_PILL[f.action] || "muted"}">${escapeHtml(GUARD_ACTION_LABEL[f.action] || f.action)}</span></td><td class="guard-preview">${detail}</td></tr>`;
     })
     .join("");
   const more = report.totalFindings > 60 ? `<div class="subtitle" style="margin-top:4px;">Showing 60 of ${report.totalFindings}.</div>` : "";
@@ -1489,7 +1490,7 @@ function optionList(values, current, labels = {}) {
 
 // the rules whose settings are unfolded, kept across redraws
 const GUARD_OPEN = new Set();
-const GUARD_VERB = { block: "Blocks", redact: "Redacts", warn: "Warns" };
+const GUARD_VERB = { block: "Blocks", redact: "Removes", warn: "Warns" };
 
 function guardRuleCard(r, i, list, editable) {
   const key = `${list}:${r.id ?? r.name}`;
@@ -1524,7 +1525,7 @@ function guardRuleCard(r, i, list, editable) {
       <div class="guard-meta">${meta}</div>
       <div class="guard-controls">
         ${scopes}
-        <select ${at} data-f="action" aria-label="Action"${dis}>${optionList(["block", "redact", "warn"], r.action)}</select>
+        <select ${at} data-f="action" aria-label="Action"${dis}>${optionList(["block", "redact", "warn"], r.action, GUARD_ACTION_LABEL)}</select>
         <select ${at} data-f="severity" aria-label="Severity"${dis}>${optionList(["low", "medium", "high", "critical"], r.severity)}</select>
         ${threshold}
         ${isBuiltin || !editable ? "" : `<button class="btn small danger" ${at} data-del="1" title="Delete rule">Delete</button>`}
@@ -1691,7 +1692,7 @@ document.getElementById("guardDiscardBtn")?.addEventListener("click", () => {
 });
 
 document.getElementById("guardResetBtn")?.addEventListener("click", async () => {
-  if (!window.confirm("Reset the organisation rules to the defaults? Organisation custom rules will be deleted. Users' personal rules are kept.")) return;
+  if (!(await ask("Reset the organisation rules?", "They go back to the defaults, and organisation custom rules are deleted. Users' personal rules are kept.", "Reset rules", { danger: true }))) return;
   const res = await fetch("/api/guardrails/reset", { method: "POST" });
   if (res.ok) {
     await loadGuardrails();
@@ -1722,7 +1723,7 @@ document.getElementById("guardTestBtn")?.addEventListener("click", async () => {
     ? statusChip("warning", `${data.findings.length} finding${data.findings.length === 1 ? "" : "s"}`)
     : statusChip("good", "Clean");
   const list = data.findings
-    .map((f) => `<li><strong>${escapeHtml(f.ruleName)}</strong> · ${escapeHtml(f.action)} · ${escapeHtml(f.preview)}${f.score !== undefined && f.score !== null ? ` (score ${f.score})` : ""}</li>`)
+    .map((f) => `<li><strong>${escapeHtml(f.ruleName)}</strong> · ${escapeHtml(GUARD_ACTION_LABEL[f.action] || f.action)} · ${escapeHtml(f.preview)}${f.score !== undefined && f.score !== null ? ` (score ${f.score})` : ""}</li>`)
     .join("");
   out.innerHTML = `<div class="guard-verdict">${verdict}</div>${list ? `<ul class="guard-findings">${list}</ul>` : ""}${modelChecksNote(data.modelChecks)}<label class="field-label">Text after guardrails</label><pre class="code-box">${escapeHtml(data.blocked ? "(request would be blocked)" : data.text)}</pre>`;
 });
@@ -1904,7 +1905,7 @@ wordsEl("wordsUpload")?.addEventListener("change", async (e) => {
   e.target.value = "";
   if (!file) return;
   if (file.size > 512 * 1024) return setWordsStatus("That file is too big for a words list.", "error");
-  if (wordsSnapshot() !== words.savedText && !window.confirm("Loading a file replaces the words in the boxes. Continue?")) return;
+  if (wordsSnapshot() !== words.savedText && !(await ask("Replace the words in the boxes?", "You have changes that aren't saved. The file's words take their place.", "Replace words", { danger: true }))) return;
   await saveWords({ file: await file.text(), fileName: file.name }, `Loaded ${file.name}.`);
 });
 
@@ -1969,6 +1970,15 @@ function renderAccount(user) {
   loadWords();
 }
 
+/** On phones these tables show as cards (styles.css): each cell carries its column's name */
+function asCards(host) {
+  const table = host.querySelector("table");
+  if (!table) return;
+  table.classList.add("cards");
+  const names = [...table.tHead.rows[0].cells].map((c) => c.textContent);
+  for (const row of table.tBodies[0].rows) [...row.cells].forEach((c, i) => names[i] && (c.dataset.label = names[i]));
+}
+
 async function loadUsers() {
   const host = document.getElementById("userList");
   if (!host) return;
@@ -1993,7 +2003,7 @@ async function loadUsers() {
       const via = u.sso ? PROVIDER[u.sso.provider] || "SSO" : "";
       return `<tr${u.disabled ? ' class="row-off"' : ""}><td>${escapeHtml(u.username)}${self ? " (you)" : ""}${via ? ` <span class="pill muted" title="${escapeHtml(u.sso.email || "Signs in through " + via)}">${escapeHtml(via)}</span>` : ""}${u.mustChangePassword ? ' <span class="pill muted" title="Hasn\'t chosen their own password yet">temporary password</span>' : ""}${u.twoStep ? ' <span class="pill muted" title="Signing in needs a code as well as the password">second step on</span>' : ""}${u.disabled ? ' <span class="pill bad">off</span>' : ""}${u.sso?.email ? `<div class="cell-sub">${escapeHtml(u.sso.email)}</div>` : ""}</td><td><span class="pill ${u.role === "admin" ? "bad" : "muted"}">${escapeHtml(u.role)}</span></td><td class="num">${usageCell(u)}</td><td>${escapeHtml(u.createdAt.slice(0, 10))}</td><td class="user-actions">${
         `<button class="btn small" data-limit="${escapeHtml(u.id)}" data-name="${escapeHtml(u.username)}" data-current="${u.monthlyLimit || 0}">Limit</button> ` +
-        `<button class="btn small" data-resetvault="${escapeHtml(u.id)}" data-name="${escapeHtml(u.username)}">Reset vault</button> ` +
+        `<button class="btn small" data-resetvault="${escapeHtml(u.id)}" data-name="${escapeHtml(u.username)}">Clear stand-ins</button> ` +
         (self
           ? ""
           : `<button class="btn small" data-toggleoff="${escapeHtml(u.id)}" data-name="${escapeHtml(u.username)}" data-off="${u.disabled ? "1" : ""}">${u.disabled ? "Turn on" : "Turn off"}</button> ` +
@@ -2003,6 +2013,7 @@ async function loadUsers() {
       }</td></tr>`;
     })
     .join("")}</tbody></table></div>${data.signup ? `<div class="cell-sub" style="margin-top:8px;">New sign-ups: ${escapeHtml(data.signup)}${data.defaultMonthlyLimit ? `, ${data.defaultMonthlyLimit.toLocaleString()} calls a month each` : ", no monthly limit"}.</div>` : ""}`;
+  asCards(host);
 }
 
 // ---------- Requests for access from the public front page ----------
@@ -2025,6 +2036,7 @@ async function loadAccessRequests() {
           .join("")}</tbody></table></div><div class="cell-sub" style="margin:8px 0 18px;">${emails ? "Email invite sends them a link to set up their account. With Create account, you send the details yourself. " : "Nothing is emailed for you: send the username and temporary password yourself; they choose their own when they first sign in. "}Requests are deleted once answered, or after 90 days.</div>`
       : `<div class="cell-sub" style="margin-bottom:18px;">No one is waiting.</div>`
   }${emails ? `<form id="reqNotify" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px;"><label for="reqNotifyEmail">Email me when someone asks</label><input id="reqNotifyEmail" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" value="${escapeHtml(notify)}" style="flex:0 1 260px;" /><button class="btn small" type="submit">Save</button><span class="cell-sub">${notify ? "On. Clear the address and save to stop." : "Off."}</span></form>` : ""}`;
+  asCards(box);
 }
 
 document.getElementById("accessRequests")?.addEventListener("submit", async (e) => {
@@ -2062,7 +2074,7 @@ document.getElementById("accessRequests")?.addEventListener("click", async (e) =
   const status = document.getElementById("userStatus");
   const invite = e.target.closest("[data-req-invite]");
   if (invite) {
-    if (!window.confirm(`Create an account for ${invite.dataset.email} and email them the invite?`)) return;
+    if (!(await ask(`Invite ${invite.dataset.email}?`, "This makes their account and emails them a link to join.", "Send invite"))) return;
     invite.disabled = true;
     status.textContent = "Sending...";
     const res = await fetch(`/api/access-requests/${encodeURIComponent(invite.dataset.reqInvite)}/approve`, { method: "POST" });
@@ -2082,7 +2094,7 @@ document.getElementById("accessRequests")?.addEventListener("click", async (e) =
     status.textContent = `Account for ${add.dataset.email}: check the username, copy the password, then click Add user.`;
     document.getElementById("newUserName").focus();
   } else if (del) {
-    if (!window.confirm(`Dismiss the request from ${del.dataset.email}? It is deleted, and they aren't told.`)) return;
+    if (!(await ask(`Dismiss the request from ${del.dataset.email}?`, "It is deleted, and they aren't told.", "Dismiss request", { danger: true }))) return;
     const res = await fetch(`/api/access-requests/${encodeURIComponent(del.dataset.reqDel)}`, { method: "DELETE" });
     status.textContent = res.ok ? "Request dismissed." : "That request is gone already.";
     loadAccessRequests();
@@ -2097,12 +2109,12 @@ document.getElementById("userList")?.addEventListener("click", async (e) => {
     try {
       let r;
       if (limitBtn) {
-        const v = window.prompt(`Monthly call limit for ${limitBtn.dataset.name} (chat + MCP, across all their keys). 0 = no limit.`, limitBtn.dataset.current || "0");
+        const v = await ask(`Monthly limit for ${limitBtn.dataset.name}`, "Chat and MCP calls together, across all their keys. 0 means no limit.", "Save limit", { input: { type: "number", min: "0", step: "1", value: limitBtn.dataset.current || "0" } });
         if (v === null) return;
         r = await fetch(`/api/users/${encodeURIComponent(limitBtn.dataset.limit)}/limit`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ monthlyLimit: Number(v.trim()) }) });
       } else {
         const turnOff = !offBtn.dataset.off;
-        if (turnOff && !window.confirm(`Turn off ${offBtn.dataset.name}? They are signed out, can't sign in, and their keys stop working until you turn them on again.`)) return;
+        if (turnOff && !(await ask(`Turn off ${offBtn.dataset.name}?`, "They are signed out, can't sign in, and their keys stop working until you turn them on again.", `Turn off ${offBtn.dataset.name}`, { danger: true }))) return;
         r = await fetch(`/api/users/${encodeURIComponent(offBtn.dataset.toggleoff)}/disabled`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ disabled: turnOff }) });
       }
       const j = await r.json().catch(() => ({}));
@@ -2119,7 +2131,7 @@ document.getElementById("userList")?.addEventListener("click", async (e) => {
   const status = document.getElementById("userStatus");
   const stepOff = e.target.closest("[data-twostepoff]");
   if (stepOff) {
-    if (!window.confirm(`Turn off the second step for ${stepOff.dataset.name}? Only do this if you're sure it's them asking, for example after they lost their phone. They're signed out, and their password alone will be enough until they set it up again.`)) return;
+    if (!(await ask(`Turn off the second step for ${stepOff.dataset.name}?`, "Only do this if you're sure it's them asking, for example after they lost their phone. They're signed out, and their password alone will be enough until they set it up again.", "Turn off second step", { danger: true }))) return;
     const res = await fetch(`/api/users/${encodeURIComponent(stepOff.dataset.twostepoff)}/two-step/off`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     status.textContent = res.ok ? `Second step turned off for ${stepOff.dataset.name}.` : data.error || "That didn't work.";
@@ -2127,20 +2139,20 @@ document.getElementById("userList")?.addEventListener("click", async (e) => {
     return;
   }
   if (resetVault) {
-    if (!window.confirm(`Reset the gateway and MCP vault for ${resetVault.dataset.name}? Fakes it handed out before can no longer be turned back into real values. Keys, files and settings are kept. This can't be undone.`)) return;
+    if (!(await ask(`Clear stand-ins for ${resetVault.dataset.name}?`, "Stand-ins their apps already received can no longer be turned back into real values. Keys, files and settings are kept. This can't be undone.", "Clear stand-ins", { danger: true }))) return;
     const res = await fetch(`/api/users/${encodeURIComponent(resetVault.dataset.resetvault)}/vault/reset`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
-    status.textContent = res.ok ? `Vault reset for ${resetVault.dataset.name}.` : data.error || "Reset failed.";
+    status.textContent = res.ok ? `Stand-ins cleared for ${resetVault.dataset.name}.` : data.error || "Reset failed.";
     return;
   }
   if (del) {
-    if (!window.confirm(`Delete ${del.dataset.name}? Their personal guardrail rules are deleted too. This can't be undone.`)) return;
+    if (!(await ask(`Delete ${del.dataset.name}?`, "Their personal guardrail rules are deleted too. This can't be undone.", `Delete ${del.dataset.name}`, { danger: true }))) return;
     const res = await fetch(`/api/users/${encodeURIComponent(del.dataset.deluser)}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
     status.textContent = res.ok ? `Deleted ${del.dataset.name}.` : data.error || "Delete failed.";
     loadUsers();
   } else if (reset) {
-    const password = window.prompt(`Temporary password for ${reset.dataset.name} (at least 10 characters). They'll be signed out, and choose their own when they sign in with it.`);
+    const password = await ask(`Temporary password for ${reset.dataset.name}`, "At least 10 characters. They're signed out, and choose their own when they sign in with it.", "Set password", { input: { type: "text", minLength: 10, maxLength: 200, spellcheck: false } });
     if (!password) return;
     const res = await fetch(`/api/users/${encodeURIComponent(reset.dataset.reset)}/password`, {
       method: "POST",
@@ -2245,7 +2257,7 @@ function showRecovery(codes) {
 tsEl("twoStepForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const what = e.submitter?.dataset.ts || "start";
-  if (what === "off" && !window.confirm("Turn off the second step? Your password alone will be enough to sign in.")) return;
+  if (what === "off" && !(await ask("Turn off the second step?", "Your password alone will be enough to sign in.", "Turn off second step", { danger: true }))) return;
   const { ok, data } = await twoStepCall(what, { password: tsEl("tsPass").value, code: tsEl("tsCode").value });
   tsEl("tsCode").value = "";
   if (!ok) return;
@@ -2406,7 +2418,7 @@ document.getElementById("wsList")?.addEventListener("click", async (e) => {
     return;
   }
   const name = e.target.closest("[data-wsdel]")?.dataset.wsdel;
-  if (!name || !confirm(`Delete ${name}? This cannot be undone.`)) return;
+  if (!name || !(await ask(`Delete ${name}?`, "This can't be undone.", "Delete file", { danger: true }))) return;
   const res = await fetch(`/api/workspace/files/${encodeURIComponent(name)}`, { method: "DELETE" });
   wsSay(res.ok ? `Deleted ${name}.` : "Could not delete it.", res.ok ? "ok" : "error");
   loadFiles();
@@ -2443,6 +2455,7 @@ async function loadGateway() {
         )
         .join("")}</tbody></table></div>`
     : `<div class="subtitle">No connections yet. Add your local model, your own API key, or a custom endpoint.</div>`;
+  asCards(document.getElementById("gwConnList"));
 
   const connName = (id) => data.connections.find((c) => c.id === id)?.name || "removed";
   document.getElementById("gwKeyList").innerHTML = data.keys.length
@@ -2453,6 +2466,7 @@ async function loadGateway() {
         )
         .join("")}</tbody></table></div>`
     : `<div class="subtitle">No keys yet.</div>`;
+  asCards(document.getElementById("gwKeyList"));
 
   const sel = document.getElementById("gwKeyConn");
   const usable = data.connections.filter((c) => c.scope === "org" || c.owner === me);
@@ -2609,7 +2623,7 @@ document.getElementById("gatewayCard")?.addEventListener("click", async (e) => {
   if (test) return gwTest(test);
   if (route) return openRoute(route.dataset.route);
   if (quota) {
-    const v = window.prompt(`Monthly calls for ${quota.dataset.name} (chat requests + MCP tool calls). 0 = unlimited.`, quota.dataset.current);
+    const v = await ask(`Monthly limit for ${quota.dataset.name}`, "Chat and MCP calls together. 0 means no limit.", "Save limit", { input: { type: "number", min: "0", step: "1", value: quota.dataset.current || "0" } });
     if (v === null) return;
     const res = await fetch(`/api/gateway/keys/${encodeURIComponent(quota.dataset.quota)}`, {
       method: "PATCH",
@@ -2631,13 +2645,13 @@ document.getElementById("gatewayCard")?.addEventListener("click", async (e) => {
       gwStatus("Couldn't copy. Select the text and copy it yourself.", "error");
     }
   } else if (delConn) {
-    if (!window.confirm(`Remove connection ${delConn.dataset.name}? Its stored API key is deleted and every Swaparang key that sends to it stops working. This can't be undone.`)) return;
+    if (!(await ask(`Remove ${delConn.dataset.name}?`, "Its stored API key is deleted, and every Swaparang key that sends to it stops working. This can't be undone.", "Remove connection", { danger: true }))) return;
     const res = await fetch(`/api/gateway/connections/${encodeURIComponent(delConn.dataset.delconn)}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
     gwStatus(res.ok ? `Removed ${delConn.dataset.name}.` : data.error || "Remove failed.", res.ok ? "ok" : "error");
     loadGateway();
   } else if (revoke) {
-    if (!window.confirm(`Revoke key ${revoke.dataset.name}? Apps using it stop working immediately. This can't be undone.`)) return;
+    if (!(await ask(`Revoke ${revoke.dataset.name}?`, "Apps using this key stop working at once. This can't be undone.", "Revoke key", { danger: true }))) return;
     const res = await fetch(`/api/gateway/keys/${encodeURIComponent(revoke.dataset.revoke)}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
     gwStatus(res.ok ? `Revoked ${revoke.dataset.name}.` : data.error || "Revoke failed.", res.ok ? "ok" : "error");
@@ -3015,7 +3029,7 @@ document.getElementById("actMoreBtn")?.addEventListener("click", () => {
 document.getElementById("actExportBtn")?.addEventListener("click", downloadActivity);
 document.getElementById("trafficRefreshBtn")?.addEventListener("click", loadTraffic);
 document.getElementById("trafficClearBtn")?.addEventListener("click", async () => {
-  if (!window.confirm("Clear the gateway calls and their saved daily counts (the Home page totals)? MCP history stays. Traces already sent to Langfuse or LangSmith stay there.")) return;
+  if (!(await ask("Clear the gateway history?", "The calls and their daily counts go, so the totals on Home start again. MCP history stays, and so do traces already sent to Langfuse or LangSmith.", "Clear history", { danger: true }))) return;
   await fetch("/api/gateway/traffic/clear", { method: "POST" });
   TRAFFIC.open.clear();
   loadTraffic();
@@ -3023,7 +3037,7 @@ document.getElementById("trafficClearBtn")?.addEventListener("click", async () =
 startTraffic();
 
 // ---------- Documents in images ----------
-const DOC_ACTION_LABELS = { cloak: "Cloak and send", text: "Text only (no picture)", block: "Block" };
+const DOC_ACTION_LABELS = { cloak: "Hide details and send", text: "Text only (no picture)", block: "Block" };
 const docState = { types: [], saved: null, draft: null, canEdit: false };
 const docEl = (id) => document.getElementById(id);
 const docOptions = (value, disabled) =>
