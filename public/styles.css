@@ -638,3 +638,19 @@ body.guest #lfBadge, body.guest #lsBadge { display: none !important; }
   .cards td[data-label]::before { content: attr(data-label); flex: 0 0 116px; color: var(--muted); font-size: 12px; }
   .data-table.compact.cards td:not([data-label]) { gap: 8px; padding-top: 8px; }
 }
+
+/* ---------- playground: what the AI sees ---------- */
+.pg { max-width: 920px; }
+.pg textarea { font-size: 15px; line-height: 1.55; }
+.pg #pgBtn { width: auto; margin-top: 12px; }
+.pg h2 { margin: 22px 0 8px; }
+.pg h3 { margin: 16px 0 6px; }
+.pg-sees { padding: 14px 16px; border-radius: var(--radius-sm); background: var(--code-bg); font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pg-sees mark { padding: 1px 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-weight: 600; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.pg-swaps { margin: 0 0 12px; padding: 0; list-style: none; }
+.pg-swaps li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; padding: 7px 0; font-size: 14px; overflow-wrap: anywhere; }
+.pg-to { color: var(--accent); font-weight: 600; }
+.pg-to::before { content: "\2192"; margin-right: 8px; color: var(--muted); font-weight: 400; }
+.pg:not(:has(.pg-sees)) [data-report] { display: none; } /* only once there is a result to judge */
+.pg-bad { color: var(--bad-ink); }
+#pgAdvanced > .subtitle { margin: 12px 0; }

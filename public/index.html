@@ -62,13 +62,13 @@
         </div>
         <div class="guide-grid">
           <article class="card guide-step"><span class="guide-n">1</span><h3>Playground: a message</h3>
-            <p>Open <a href="#playground">Playground</a>, type a message with a made-up name, phone or address (for example <em>"Remind Priya Sharma, +91 98765 43210, about Friday"</em>), pick a model and press <strong>Run</strong>.</p>
-            <p class="muted">You'll see exactly what the AI received (stand-ins only) and the reply with the real values restored.</p></article>
+            <p>Open <a href="#playground">Playground</a>, type a message with a made-up name, phone or address (for example <em>"Remind Priya Sharma, +91 98765 43210, about Friday"</em>) and press <strong>See what the AI sees</strong>.</p>
+            <p class="muted">You'll see the text with its stand-ins, and what each one replaced. Nothing is sent to an AI service.</p></article>
           <article class="card guide-step"><span class="guide-n">2</span><h3>Playground: your data</h3>
-            <p>Paste CSV or JSON, or upload a small spreadsheet, then ask a question about it. Each column is hidden by its kind: names, emails, IDs, amounts.</p>
+            <p>Open <strong>Advanced</strong> in the Playground, paste CSV or JSON, or upload a small spreadsheet, then ask a question about it. Each column is hidden by its kind: names, emails, IDs, amounts.</p>
             <p class="muted">Try the sample data first: it is all made up.</p></article>
           <article class="card guide-step"><span class="guide-n">3</span><h3>Your own AI service</h3>
-            <p>Pick <strong>OpenAI-Compatible</strong> or <strong>Anthropic</strong> in the Playground and enter your service's https address, model and API key. Or use the server's local model, which needs no key.</p>
+            <p>Pick <strong>OpenAI-Compatible</strong> or <strong>Anthropic</strong> under Advanced in the Playground and enter your service's https address, model and API key. Or use the server's local model, which needs no key.</p>
             <p class="muted">Your key is sent with each request and never stored. Only public https services work for guests.</p></article>
           <article class="card guide-step"><span class="guide-n">4</span><h3>Hidden words</h3>
             <p>On <a href="#words">Hidden words</a>, list words to always hide (a project name, a client), always keep, or block. Try a message to see what the AI would get.</p></article>
@@ -561,7 +561,18 @@
         </div>
       </section>
 
-      <section class="view" data-view="playground" data-title="Playground" data-sub="See what an AI would receive from your own data and questions.">
+      <section class="view" data-view="playground" data-title="Playground" data-sub="See what an AI would receive from your own text.">
+        <form id="pgForm" class="card pg">
+          <label class="field-label" for="pgText">Your text</label>
+          <textarea id="pgText" rows="5" placeholder="Paste a message, an email or a note">Remind Priya Sharma about Friday's visit. Her number is +91 98765 43210 and her email is priya.sharma@acmecorp.in.</textarea>
+          <button id="pgBtn" class="btn primary" type="submit">See what the AI sees</button>
+          <div id="pgResult" aria-live="polite"></div>
+          <a class="btn small not-guest" href="#review" data-report="pgText">Report something missed</a>
+        </form>
+
+        <details id="pgAdvanced" class="guard-add as-btn">
+        <summary>Advanced</summary>
+        <p class="subtitle">Ask an AI about a table or file, use your own model, send traces, and check that every value comes back.</p>
         <nav class="variant-tabs" aria-label="RAG Variants">
           <button class="tab active" data-variant="v1">Variant 1: Local Retrieval + Prompt Swap</button>
           <button class="tab" data-variant="v2">Variant 2: Contextual + Hybrid Search</button>
@@ -845,6 +856,7 @@
           </div>
           </div>
         </div>
+        </details>
       </section>
 
       <section class="view" data-view="evaluation" data-title="Evaluation" data-sub="How the Playground runs went. No personal values are kept.">
