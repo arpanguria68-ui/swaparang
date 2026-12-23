@@ -7,6 +7,7 @@ import { columnTotals } from "./column-totals.js";
 import { noteOpenLabels } from "./open-labels.js";
 import { SwaparangEngine, withMaskedLabels } from "./engine.js";
 import { decodeText } from "./decoder.js";
+import { numberSpans } from "./number-forms.js";
 import { visualsNotice, checkReply, checkSummary, holdsVisuals, inventedNote, knownValues, type ReplyCheck } from "./reply-check.js";
 import { encodeText } from "./encoder.js";
 import { readText, ingestAnyInput, serializeToCsv, WorkbookError } from "./formats.js";
@@ -323,6 +324,7 @@ export class StreamDecoder {
     if (ws > 0 && ws > cut - 200) cut = ws;
     const lower = this.pending.toLowerCase();
     const recs = this.state.vault.findCandidateFakesForText(this.pending);
+    const numbers = numberSpans(this.pending).filter((n) => n.end - n.start < 64);
     for (let moved = true; moved; ) {
       moved = false;
       for (const rec of recs) {
@@ -340,6 +342,12 @@ export class StreamDecoder {
       while (back > 0 && cut - back < 64 && /[\d.]/.test(this.pending[back] ?? "") && /[\d.]/.test(this.pending[back - 1])) back--;
       if (back < cut && cut - back < 64) {
         cut = back;
+        moved = true;
+      }
+      // nor between the groups of one ("+91 74909 69052")
+      const split = numbers.find((n) => n.start < cut && n.end > cut);
+      if (split) {
+        cut = split.start;
         moved = true;
       }
     }
