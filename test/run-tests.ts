@@ -10742,3 +10742,68 @@ test("215. An invited person can come in with the provider account for the invit
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("216. A new person who signs in with a provider before being approved becomes a request for access", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-ask-"));
+  let who: { iss: string; sub: string; username: string; email?: string; provider: string };
+  const as = (sub: string, email?: string) => (who = { iss: "https://idp.test", sub, username: "someone", email, provider: "google" });
+  const servers: http.Server[] = [];
+  const envs = { SWAPARANG_PUBLIC_URL: "https://swaparang.test", SWAPARANG_LANDING: "1", SWAPARANG_SSO_ALLOWED_EMAILS: "listed@shop.test" };
+  Object.assign(process.env, envs);
+  const open = async (name: string) => {
+    const { app } = createApp({ auth: "on", salt: "t", usersPath: path.join(dir, name, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, name, "r.md"), mcpHttp: false, guest: false, oidc: null, sendEmail: async () => {}, ssoProviders: [{
+      id: "google", label: "Sign in with Google", callbackPath: "/api/auth/sso/google/callback",
+      start: async () => ({ url: "https://idp.test/auth", browser: "b" }),
+      finish: async () => ({ identity: who, returnTo: "/" })
+    }] });
+    const srv = await new Promise<http.Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+    servers.push(srv);
+    const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const post = (url: string, cookie = "", body: unknown = {}) => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const admin = ((await post("/api/auth/setup", "", { username: "boss", password: "local-test-only-1" })).headers.get("set-cookie") ?? "").split(";")[0];
+    const signIn = async () => { const r = await fetch(`${base}/api/auth/sso/google/callback?code=x`); return { status: r.status, session: r.headers.getSetCookie().some((c) => /^swaparang_sid=./.test(c)), text: await r.text() }; };
+    const requests = async () => ((await (await fetch(`${base}/api/access-requests`, { headers: { cookie: admin } })).json()) as any).requests as Array<{ id: string; email: string; note: string }>;
+    return { post, admin, signIn, requests };
+  };
+  try {
+    const a = await open("a");
+    as("s-new", "new@shop.test");
+    const first = await a.signIn();
+    assert.deepEqual([first.status, first.session], [202, false], "asked for, not let in");
+    assert.match(first.text, /request was sent[\s\S]*new@shop\.test/);
+    assert.equal((await a.signIn()).status, 202);
+    const waiting = await a.requests();
+    assert.deepEqual(waiting.map((r) => r.email), ["new@shop.test"], "pressing again adds nothing");
+    assert.match(waiting[0].note, /Sign in with Google/);
+
+    as("s-none", undefined);
+    assert.equal((await a.signIn()).status, 403, "no verified address: nothing to approve");
+    assert.equal((await a.requests()).length, 1);
+
+    assert.equal((await a.post(`/api/access-requests/${waiting[0].id}/approve`, a.admin)).status, 200);
+    as("s-new", "new@shop.test");
+    const second = await a.signIn();
+    assert.deepEqual([second.status, second.session, (await a.requests()).length], [200, true, 0], "approved: straight in");
+
+    // the day's limit for one network still holds, and then the page says so plainly
+    const codes: number[] = [];
+    for (let i = 0; i < 5; i++) { as(`s-${i}`, `p${i}@shop.test`); codes.push((await a.signIn()).status); }
+    assert.deepEqual([codes.at(0), codes.at(-1)], [202, 403]);
+
+    process.env.SWAPARANG_SSO_SIGNUP = "closed";
+    const b = await open("b");
+    as("s-new", "new@shop.test");
+    assert.deepEqual([(await b.signIn()).status, (await b.requests()).length], [403, 0], "closed stays closed");
+    delete process.env.SWAPARANG_SSO_SIGNUP;
+
+    // no front page: this server takes no requests at all
+    delete process.env.SWAPARANG_LANDING;
+    const c = await open("c");
+    assert.equal((await c.signIn()).status, 403);
+  } finally {
+    for (const s of servers) s.close();
+    for (const k of [...Object.keys(envs), "SWAPARANG_SSO_SIGNUP"]) delete process.env[k];
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
