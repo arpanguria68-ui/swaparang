@@ -39,7 +39,7 @@ import {
   type DecisionTrace
 } from "./decision.js";
 import { encodeText, encodeValue, nameFirst } from "./encoder.js";
-import { detectPersonNames, isNameStopword } from "./names.js";
+import { detectPersonNames, isKnownName, isNameStopword } from "./names.js";
 import { isAlsoWord, namesNobody } from "./plain-words.js";
 import { conceptForLabel, isPrivateEndpoint } from "./text-model.js";
 
@@ -552,7 +552,10 @@ function besideName(context: string, span: string): string[] {
   if (at < 0) return [];
   const before = context.slice(0, at).match(/(?:\p{Lu}[\p{L}'’-]+[ \t]+){1,2}$/u)?.[0] ?? "";
   const after = context.slice(at + span.length).match(/^(?:[ \t]+\p{Lu}[\p{L}'’-]+){1,2}/u)?.[0] ?? "";
-  return `${before} ${after}`.split(/\s+/).filter((w) => w && !isNameStopword(w));
+  // in lower case only a name on the lists that isn't also a word: "neha gill", not "neha will"
+  const near = [context.slice(0, at).match(/(\p{L}+)[ \t]+$/u)?.[1], context.slice(at + span.length).match(/^[ \t]+(\p{L}+)/u)?.[1]];
+  const lower = near.filter((w): w is string => !!w && w === w.toLowerCase() && isKnownName(w) && !isAlsoWord(w));
+  return [...new Set([...`${before} ${after}`.split(/\s+/), ...lower])].filter((w) => w && !isNameStopword(w));
 }
 
 /** The answered words as a cleaned dataset (the queue already holds each word and sentence once) */

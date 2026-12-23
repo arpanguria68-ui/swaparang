@@ -10163,10 +10163,11 @@ test("207. training data: a surname beside the answered word is swapped too, wor
   answer("Ask Ritu Sharma about the parcel.", "Ritu", true);
   answer("Please send Sharma Devi the invoice.", "Devi", true);
   answer("We close the books in March.", "March", false);
+  answer("hi, this is neha gill from Pune", "neha", true);
   const set = await trainingSet(q.list());
   const all = JSON.stringify(set.all);
-  for (const real of ["Ritu", "Sharma", "Devi"]) assert.ok(!all.includes(real), `${real} in the training rows`);
-  assert.equal(set.summary.words + set.summary.heldBack.length, 3);
+  for (const real of ["Ritu", "Sharma", "Devi", "neha", "gill"]) assert.ok(!new RegExp(`\\b${real}\\b`).test(all.replace(/\\n/g, " ")), `${real} in the training rows`);
+  assert.equal(set.summary.words + set.summary.heldBack.length, 4);
   assert.equal(set.summary.train + set.summary.val, set.all.length);
   assert.equal(set.summary.ready, false);
   // many names: a stand-in that matches another queued name must not get a good row left out
@@ -10174,6 +10175,6 @@ test("207. training data: a surname beside the answered word is swapped too, wor
   answer("Arjun Mehta called about order 22.", "Arjun", true);
   const big = await trainingSet(q.list());
   assert.deepEqual(big.summary.heldBack, []);
-  assert.equal(big.summary.words, 11, "the same sentence with another number is one word to learn from");
+  assert.equal(big.summary.words, 12, "the same sentence with another number is one word to learn from");
 });
 
