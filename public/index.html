@@ -195,7 +195,7 @@
           <div class="viz-plot" id="trafficPlot"></div>
         </figure>
         <div class="card">
-          <div class="card-head"><div><h3>Calls</h3><div class="subtitle">Open a call to see what the AI received and sent back. That text is kept only until the server restarts.</div></div><span class="subtitle" id="actCount"></span></div>
+          <div class="card-head"><div><h3>Calls</h3><div class="subtitle">Open a call to see what the AI received and sent back. That text is kept only until the server restarts. Real name left in it? <a href="#review" data-report>Report a miss</a></div></div><span class="subtitle" id="actCount"></span></div>
           <div id="trafficCalls"></div>
           <button id="actMoreBtn" class="btn small" type="button" hidden>Show more</button>
         </div>
@@ -701,6 +701,7 @@
             <textarea id="queryInput" rows="3">Summarize urgent KYC or escalated issues for Aarav Sharma and Priya Nair.</textarea>
             <div class="btn-row">
               <button id="runBtn" class="btn primary">Run Active Variant Pipeline</button>
+              <a class="btn small not-guest" href="#review" data-report="queryInput">Report a miss</a>
             </div>
           </div>
 
@@ -965,6 +966,12 @@
                 <option value="ID">hidden: an ID or account number</option>
                 <option value="CONTACT">hidden: a phone, email or handle</option>
                 <option value="NONE">kept: not personal</option>
+              </select></label>
+              <label>Where<select id="reviewReportOrigin">
+                <option value="text">in a message</option>
+                <option value="pdf">in a PDF</option>
+                <option value="word">in a Word file</option>
+                <option value="image">in an image</option>
               </select></label>
               <button class="btn small primary" type="submit">Add to queue</button>
             </div>

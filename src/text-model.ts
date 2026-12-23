@@ -35,9 +35,9 @@ export interface TextSpan {
 }
 /** `typed`: false for text the person didn't type (system prompt, tool output, attachments) */
 /** typed: written by the person; kind: what the text is (src/content-profile.ts), when routed */
-export type TextDetector = (text: string, info?: { typed?: boolean; kind?: string }) => Promise<TextSpan[]>;
+export type TextDetector = (text: string, info?: { typed?: boolean; kind?: string; origin?: "image" }) => Promise<TextSpan[]>;
 /** A text to check; a plain string counts as typed */
-export type SeedText = string | { text: string; typed?: boolean };
+export type SeedText = string | { text: string; typed?: boolean; /** read from an image */ origin?: "image" };
 
 export interface TextModelConfig {
   kind: "llm" | "ner";
@@ -294,7 +294,7 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
         let spans = cache.get(k);
         if (!spans) {
           try {
-            spans = await detect(text, { typed });
+            spans = await detect(text, { typed, ...(typeof item !== "string" && item.origin ? { origin: item.origin } : {}) });
           } catch (e) {
             run.failed++;
             opts?.onError?.(e as Error);

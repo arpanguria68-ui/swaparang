@@ -10237,3 +10237,49 @@ test("208. training examples outlive the queue's limit, with stand-ins only", as
   assert.equal((await fourth.training()).summary.words, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("209. review queue: spot checks of sure answers, a second look at files, and where each word was found", async () => {
+  const { ReviewQueue, MAX_OPEN_REPORTS } = await import("../src/review-queue.js");
+  const { fileReview } = await import("../src/file-review.js");
+  const sure = (span: string, pPersonal: number) => ({ span, label: pPersonal > 0.5 ? "PERSON" : "", pPersonal, method: "logprobs" as const, ms: 1 });
+
+  // sure answers are taken only as spot checks, and only a few a day
+  assert.equal(new ReviewQueue({}).fromDecision([sure("ledger", 0.01), sure("Tariq", 0.999)], "the ledger of Tariq"), 0);
+  const spot = new ReviewQueue({ sample: 1, samplePerDay: 2 });
+  assert.equal(spot.fromDecision([sure("ledger", 0.01), sure("Tariq", 0.999), sure("invoice", 0.02)], "the ledger of Tariq, invoice"), 2);
+  assert.ok(spot.list().every((i) => i.sampled));
+  assert.equal(spot.fromDecision([{ ...sure("Bunty", 0.7) }], "ask Bunty", { origin: "image" }), 1, "unsure ones are not held to that limit");
+  assert.equal(spot.list()[0].origin, "image");
+
+  // a file: only words the rules left in are asked about, a sure "personal" is a miss, and each file is read once
+  const q = new ReviewQueue({});
+  const asked: string[] = [];
+  const decide = async (_state: string, question: string, options: string[]) => {
+    const kindQ = options.length > 2;
+    const word = /"([^"]+)"/.exec(question)?.[1] ?? "";
+    if (!kindQ) asked.push(word);
+    const yes = /zubeda/i.test(word);
+    return { choice: kindQ ? 1 : yes ? 1 : 0, probs: kindQ ? [0, 1, 0, 0, 0] : yes ? [0.001, 0.999] : [0.999, 0.001], method: "logprobs" as const, ms: 1 };
+  };
+  const look = fileReview(q, { decide: decide as never, delayMs: 0, settled: (w) => /falcon/i.test(w) });
+  const pdf = "[Attached PDF: Imran Qureshi.pdf. Only its text was shared.]\nPaid by Priya Sharma, 98220 41736. ask zubeda about Falcon and the Marriott.";
+  look(pdf, "pdf");
+  look(pdf, "pdf");
+  for (let i = 0; i < 100 && !q.list().length; i++) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(q.list().map((i) => [i.span, i.origin]), [["zubeda", "pdf"]]);
+  assert.ok(!asked.some((w) => /Priya|Sharma|98220|Falcon|Imran/.test(w)), `asked about ${asked.join(", ")}`);
+  assert.equal(asked.filter((w) => /zubeda/i.test(w)).length, 1, "the same file is read once");
+
+  q.setLabel(q.list()[0].id, { personal: true, kind: "PERSON" }, "admin:t");
+  const r = q.report({ text: "see Tariq", span: "Tariq", origin: "word", by: "u" });
+  assert.equal(r.origin, "word");
+  assert.equal(q.report({ text: "see Meher", span: "Meher", origin: "elsewhere", by: "u" }).origin, undefined);
+  const { summary } = await q.training();
+  assert.deepEqual(summary.origins, { text: 0, pdf: 1, word: 0, image: 0 });
+
+  // one person's reports can't fill the queue
+  for (let i = 2; i < MAX_OPEN_REPORTS; i++) q.report({ text: `word${String.fromCharCode(97 + (i % 26))}${"x".repeat(i)} here`, span: `word${String.fromCharCode(97 + (i % 26))}${"x".repeat(i)}`, by: "u" });
+  assert.throws(() => q.report({ text: "one more", span: "more", by: "u" }), /still waiting/);
+  assert.ok(q.report({ text: "one more", span: "more", by: "someone else" }));
+});

@@ -167,7 +167,7 @@ export function promptSeederFromEnv(
     log?: (line: string) => void;
     rules?: UserRules | null;
     /** every word the decision model judged, with its text (the review queue picks the unsure ones) */
-    onDecision?: (traces: DecisionTrace[], text: string) => void;
+    onDecision?: (traces: DecisionTrace[], text: string, origin?: "image") => void;
   }
 ): TextModelSeeder | undefined {
   const log = opts?.log ?? (() => {});

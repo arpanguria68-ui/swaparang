@@ -571,7 +571,7 @@ export function decisionTextDetector(
     /** words asked about in a text routed as code or logs (default 6, never more than maxCandidates) */
     maxCandidatesCode?: number;
     /** every word judged in a text, with the text (review capture: src/review-queue.ts) */
-    onTrace?: (t: DecisionTrace[], text: string) => void;
+    onTrace?: (t: DecisionTrace[], text: string, origin?: "image") => void;
     /** the data owner's notes (rules file "Guidance"), given with every question */
     guidance?: string;
     /** words never asked about (rules file "Keep") */
@@ -604,7 +604,7 @@ export function decisionTextDetector(
       if (answers.get(key) === p) answers.delete(key);
     });
   };
-  return async (text: string, info?: { kind?: string }): Promise<TextSpan[]> => {
+  return async (text: string, info?: { kind?: string; origin?: "image" }): Promise<TextSpan[]> => {
     const most = opts?.maxCandidates ?? 15;
     const max = info?.kind === "code" || info?.kind === "log" ? Math.min(most, opts?.maxCandidatesCode ?? 6) : most;
     const cands = (await candidatesIn(text, max)).filter((c) => !opts?.skip?.(c));
@@ -672,7 +672,7 @@ export function decisionTextDetector(
     } finally {
       clearTimeout(timer);
     }
-    opts?.onTrace?.(traces, text);
+    opts?.onTrace?.(traces, text, info?.origin);
     // every call failed: the model is down, not unsure. Report it (the caller decides: rules only, or refuse).
     // Out of time is different: the model is busy (a long file, many people), and its words are cloaked above
     const asked = traces.filter((t) => t.method !== "hint");
