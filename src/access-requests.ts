@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Requests for an account from the public front page: an email address and an optional note. Encrypted on
-// disk, readable by admins only, deleted when answered or after 90 days. Nothing is emailed from here.
+// disk, readable by admins only, deleted when answered or after 90 days. Nothing is emailed from here (see onNew).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,6 +22,8 @@ export interface AccessRequestOptions {
   max?: number;
   /** requests one address may send a day */
   perIpPerDay?: number;
+  /** called after a new request is kept, not when someone asks again */
+  onNew?: () => void;
 }
 
 export const ACCESS_REQUEST_DAYS = 90;
@@ -119,6 +121,7 @@ export class AccessRequests {
     if (!known) {
       this.items.push({ id: crypto.randomUUID(), at: new Date(this.now()).toISOString(), email, note });
       this.save();
+      this.opts.onNew?.();
     }
     return "ok";
   }

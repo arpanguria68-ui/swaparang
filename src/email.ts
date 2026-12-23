@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The one email Swaparang sends: an invite, through Resend (https://resend.com). Off until both settings are there.
+// The emails Swaparang sends, through Resend (https://resend.com): invites, and word to an admin that someone is
+// waiting for access. Off until both settings are there.
 
 export type SendEmail = (mail: { to: string; subject: string; text: string; html?: string }) => Promise<void>;
 
@@ -18,6 +19,36 @@ export function resendFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: t
       const reply = (await res.json().catch(() => ({}))) as { message?: unknown };
       throw new Error(`Resend refused the email (${res.status}${typeof reply.message === "string" ? `: ${reply.message.slice(0, 200)}` : ""}).`);
     }
+  };
+}
+
+/**
+ * Tells admins that people are waiting. The first request is emailed at once, later ones are gathered into one email
+ * per half hour, so a flood of requests can't use up the sending allowance that invites need. Says how many, never
+ * who: the list stays in the admin panel. A restart drops a gathered email; Home still shows the count.
+ */
+export function requestNotifier(o: { send: SendEmail; to: () => string[]; waiting: () => number; url: string; everyMs?: number }): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let more = false;
+  const tell = () => {
+    more = false;
+    const n = o.waiting();
+    const to = o.to();
+    if (!n || !to.length) return; // nothing sent, so no quiet period either
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (more) tell();
+    }, o.everyMs ?? 30 * 60_000);
+    timer.unref();
+    const who = n === 1 ? "1 person is" : `${n} people are`;
+    for (const address of to)
+      o.send({ to: address, subject: `${who} waiting for access to Swaparang`, text: `${who} waiting for access.\n\nSee who, and send the invite:\n${o.url}\n\nTo stop these emails, clear your address beside the requests on that page.` }).catch(() =>
+        console.warn("[swaparang] An email about a new access request was not sent. The request is in the admin panel.")
+      );
+  };
+  return () => {
+    if (timer) more = true;
+    else tell();
   };
 }
 

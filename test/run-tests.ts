@@ -10807,3 +10807,67 @@ test("216. A new person who signs in with a provider before being approved becom
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("217. An admin can be emailed about new requests for access: one at once, then grouped, and never who asked", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const { requestNotifier } = await import("../src/email.js");
+  type Mail = { to: string; subject: string; text: string };
+  const got: Mail[] = [];
+  let waiting = 1;
+  const tell = requestNotifier({ send: async (m) => void got.push(m), to: () => ["boss@shop.test"], waiting: () => waiting, url: "https://swaparang.test/v1#account", everyMs: 40 });
+  tell();
+  assert.deepEqual(got.map((m) => m.subject), ["1 person is waiting for access to Swaparang"], "at once");
+  waiting = 4;
+  for (let i = 0; i < 3; i++) tell();
+  assert.equal(got.length, 1);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(got.map((m) => m.subject).slice(1), ["4 people are waiting for access to Swaparang"], "three requests, one email, and then quiet");
+  tell();
+  waiting = 0;
+  tell();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(got.length, 3, "all answered meanwhile: nothing to say");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-tell-"));
+  const sent: Mail[] = [];
+  let fail = false;
+  const envs = { SWAPARANG_PUBLIC_URL: "https://swaparang.test", SWAPARANG_LANDING: "1" };
+  Object.assign(process.env, envs);
+  let srv: http.Server | undefined;
+  try {
+    const { app } = createApp({ auth: "on", salt: "t", usersPath: path.join(dir, "u.json"), gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), mcpHttp: false, guest: false, oidc: null, ssoProviders: [],
+      sendEmail: async (m) => { if (fail) throw new Error("Resend refused the email (422)."); sent.push(m); } });
+    srv = await new Promise<http.Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+    const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const call = (method: string, url: string, body: unknown, cookie = "") => fetch(base + url, { method, headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
+    const admin = cookieOf(await call("POST", "/api/auth/setup", { username: "boss", password: "local-test-only-1" }));
+    const state = async () => (await (await fetch(`${base}/api/access-requests`, { headers: { cookie: admin } })).json()) as { notify: string };
+    const ask = (email: string) => call("POST", "/api/access-requests", { email, note: "secret note" });
+    const set = (email: string, cookie = admin) => call("PUT", "/api/access-requests/notify", { email }, cookie);
+
+    assert.equal((await ask("first@shop.test")).status, 200);
+    assert.equal(sent.length, 0, "off until an admin asks for it");
+    assert.equal((await set("boss@shop.test", "")).status, 401);
+    await call("POST", "/api/users", { username: "worker", password: "local-test-only-2" }, admin);
+    const worker = cookieOf(await call("POST", "/api/auth/login", { username: "worker", password: "local-test-only-2" }));
+    assert.equal((await set("w@shop.test", worker)).status, 403);
+    assert.equal((await set("not an address")).status, 400);
+    fail = true;
+    assert.deepEqual([(await set("boss@shop.test")).status, (await state()).notify], [502, ""], "not kept when it can't be sent");
+    fail = false;
+    assert.deepEqual([(await set("boss@shop.test")).status, (await state()).notify, sent.length], [200, "boss@shop.test", 1]);
+
+    assert.equal((await ask("second@shop.test")).status, 200);
+    assert.equal((await ask("second@shop.test")).status, 200);
+    assert.deepEqual(sent.slice(1).map((m) => [m.to, m.subject]), [["boss@shop.test", "2 people are waiting for access to Swaparang"]], "asking again sends nothing");
+    assert.match(sent[1].text, /https:\/\/swaparang\.test\/v1#account/);
+    assert.ok(!/second@|secret note/.test(JSON.stringify(sent)));
+    assert.ok(!(await (await fetch(`${base}/api/users`, { headers: { cookie: admin } })).text()).includes("boss@shop.test"), "other admins don't see it");
+    assert.deepEqual([(await set("")).status, (await state()).notify, sent.length], [200, "", 2], "blank stops it, without an email");
+  } finally {
+    srv?.close();
+    for (const k of Object.keys(envs)) delete process.env[k];
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

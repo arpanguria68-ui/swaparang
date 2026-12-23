@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import "./legacy-names.js"; // first: old CLOAK_* settings are adopted before any module reads its own
-import { AccessRequests } from "./access-requests.js";
-import { inviteEmail, resendFromEnv, type SendEmail } from "./email.js";
+import { AccessRequests, cleanEmail } from "./access-requests.js";
+import { inviteEmail, requestNotifier, resendFromEnv, type SendEmail } from "./email.js";
 import { pathOrLegacy } from "./legacy-names.js";
 import { mountLegal } from "./legal.js";
 import cors from "cors";
@@ -439,7 +439,8 @@ export function createApp(opts?: {
     !authOff && (opts?.landing ?? /^(1|true|on|yes)$/i.test(process.env.SWAPARANG_LANDING?.trim() ?? ""))
       ? new AccessRequests({
           filePath: usersPath ? path.join(path.dirname(usersPath), "access-requests.enc") : undefined,
-          secret: process.env.SWAPARANG_GATEWAY_SECRET
+          secret: process.env.SWAPARANG_GATEWAY_SECRET,
+          onNew: () => tellAdmins?.()
         })
       : undefined;
   const guests = !authOff && (opts?.guest ?? guestModeFromEnv(process.env)) ? new GuestStore(guestPricesFromEnv(process.env)) : undefined;
@@ -899,6 +900,8 @@ export function createApp(opts?: {
   const sendEmail = opts?.sendEmail ?? resendFromEnv(process.env);
   const inviteBase = publicUrl();
   const emailInvites = !!(sendEmail && inviteBase && accessRequests && !authOff);
+  const requestsUrl = `${inviteBase}/v1#account`;
+  const tellAdmins = emailInvites ? requestNotifier({ send: sendEmail!, to: () => userStore.notifyEmails(), waiting: () => accessRequests!.list().length, url: requestsUrl }) : undefined;
   app.post("/api/invite/accept", (req, res) => {
     res.setHeader("cache-control", "no-store");
     try {
@@ -1154,7 +1157,24 @@ export function createApp(opts?: {
 
   // Requests for access from the front page: read by admins, deleted once answered
   app.get("/api/access-requests", requireAdmin, (_req, res) => {
-    res.json({ enabled: !!accessRequests, emails: emailInvites, requests: accessRequests?.list() ?? [] });
+    res.json({ enabled: !!accessRequests, emails: emailInvites, notify: userStore.get(userOf(res).id)?.notifyEmail ?? "", requests: accessRequests?.list() ?? [] });
+  });
+  // An admin's own address for word of new requests; blank stops it. A first email goes there before it is kept, so a
+  // typing mistake or a refusal shows now and not when someone is waiting.
+  app.put("/api/access-requests/notify", requireAdmin, async (req, res) => {
+    const raw = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+    const email = cleanEmail(raw);
+    if (!emailInvites || (raw && !email)) {
+      res.status(emailInvites ? 400 : 404).json({ error: emailInvites ? "That doesn't look like an email address." : "Email isn't set up on this server." });
+      return;
+    }
+    try {
+      if (email) await sendEmail!({ to: email, subject: "Swaparang will email you about access requests", text: `You'll get an email here when someone asks for access.\n\nThe requests are at ${requestsUrl}\n\nTo stop, clear your address on that page.` });
+      userStore.setNotifyEmail(userOf(res).id, email);
+      res.json({ ok: true, notify: email ?? "" });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
   });
   app.post("/api/access-requests/:id/approve", requireAdmin, async (req, res) => {
     const request = accessRequests?.list().find((r) => r.id === String(req.params.id));

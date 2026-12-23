@@ -30,6 +30,8 @@ export interface User {
   disabled?: boolean;
   /** where the invite for this account was emailed */
   email?: string;
+  /** an admin's own choice: where to email that people are waiting for access */
+  notifyEmail?: string;
   /** an invite not yet used: the code's hash and when it stops working */
   invite?: { hash: string; expires: number };
   /** the password was set by an admin: the person picks their own before anything else works */
@@ -52,7 +54,7 @@ export interface SessionUser {
   recoveryLeft?: number;
 }
 
-export type PublicUser = Omit<User, "passwordHash" | "twoStep" | "invite">;
+export type PublicUser = Omit<User, "passwordHash" | "twoStep" | "invite" | "notifyEmail">;
 
 export const INVITE_HOURS = 72;
 const inviteHash = (code: string) => crypto.createHash("sha256").update(code).digest("hex");
@@ -114,7 +116,7 @@ export class UserStore {
   }
 
   list(): Array<Omit<PublicUser, "oidc"> & { sso?: { email?: string; provider?: string }; twoStep?: boolean }> {
-    return this.users.map(({ passwordHash: _h, oidc, twoStep, invite, ...u }) => ({ ...u, ...(invite ? { invited: true } : {}), ...(twoStep ? { twoStep: true } : {}), ...(oidc ? { sso: { email: oidc.email, provider: oidc.provider } } : {}) }));
+    return this.users.map(({ passwordHash: _h, oidc, twoStep, invite, notifyEmail: _n, ...u }) => ({ ...u, ...(invite ? { invited: true } : {}), ...(twoStep ? { twoStep: true } : {}), ...(oidc ? { sso: { email: oidc.email, provider: oidc.provider } } : {}) }));
   }
 
   /** an admin sets a person's monthly call limit (0 = none) */
@@ -126,6 +128,19 @@ export class UserStore {
     u.monthlyLimit = n || undefined;
     this.persist();
     return u;
+  }
+
+  /** where an admin wants word of new access requests; undefined stops it */
+  setNotifyEmail(id: string, email: string | undefined): void {
+    const u = this.get(id);
+    if (!u) throw new Error("No such user.");
+    u.notifyEmail = email;
+    this.persist();
+  }
+
+  /** the addresses of admins who asked for that, and can still sign in */
+  notifyEmails(): string[] {
+    return [...new Set(this.users.filter((u) => u.role === "admin" && !u.disabled && u.notifyEmail).map((u) => u.notifyEmail!))];
   }
 
   /** an admin turns a person's access off or on (not their own) */
