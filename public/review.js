@@ -153,7 +153,7 @@
   // one after the other, so an Undo never overtakes the answer it undoes
   function saveLater(work, onFail) {
     saving = saving.then(work).catch((err) => {
-      if (!one) return void window.alert(err.message);
+      if (!one) return void window.tell(err.message);
       one.error = `Not saved: ${err.message}`;
       onFail();
       showOne();
@@ -208,7 +208,7 @@
     showOne();
   }
 
-  $("reviewOneBtn")?.addEventListener("click", () => openOne().catch((err) => window.alert(err.message)));
+  $("reviewOneBtn")?.addEventListener("click", () => openOne().catch((err) => window.tell(err.message)));
   $("reviewOne")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-one]");
     if (b) answerOne(b.dataset.one);
@@ -361,7 +361,7 @@
     try {
       await loadModels(await send("POST", `/api/review/models/${what}`, { id }));
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
       loadModels();
     }
   }
@@ -427,12 +427,12 @@
         if (row) await send("PUT", `/api/review/${d.right}/fix`, { text: row.span });
       } else if (d.clear) await send("DELETE", `/api/review/${d.clear}/label`);
       else if (d.del) {
-        if (!window.confirm("Remove this word from the queue? If it is remembered, Swaparang forgets it.")) return;
+        if (!(await ask("Remove this word from the queue?", "If it is remembered, Swaparang forgets it.", "Remove word", { danger: true }))) return;
         await send("DELETE", `/api/review/${d.del}`);
       } else return;
       loadReview();
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     }
   });
 
@@ -440,62 +440,62 @@
   $("trainingFill")?.addEventListener("change", loadTraining);
   $("imageMakeBtn")?.addEventListener("click", async (e) => {
     const withPersonal = $("imagePersonal").checked;
-    if (withPersonal && !window.confirm("Save real pictures of names, numbers and other personal data? Anyone with the downloaded file can read them.")) return;
+    if (withPersonal && !(await ask("Save pictures with real personal data?", "Names, numbers and other details stay readable to anyone with the downloaded file.", "Save real pictures", { danger: true }))) return;
     e.target.disabled = true;
     try {
       await send("POST", "/api/review/images", { withPersonal });
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     }
     loadImages();
   });
   $("imageList")?.addEventListener("click", async (e) => {
     const n = e.target.closest("[data-images]")?.dataset.images;
-    if (!n || !window.confirm(`Delete image version ${n}? This can't be undone, and its number is not used again.`)) return;
+    if (!n || !(await ask(`Delete image version ${n}?`, "This can't be undone, and its number is not used again.", `Delete version ${n}`, { danger: true }))) return;
     try {
       await send("DELETE", `/api/review/images/${n}`);
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     }
     loadImages();
   });
   $("modelBox")?.addEventListener("toggle", (e) => e.target.open && loadModels());
   $("modelStopBtn")?.addEventListener("click", () => modelAct("stop"));
-  $("modelBackBtn")?.addEventListener("click", () => window.confirm("Go back to the model used before? It checks every message from now on.") && modelAct("back"));
-  $("modelList")?.addEventListener("click", (e) => {
+  $("modelBackBtn")?.addEventListener("click", async () => (await ask("Go back to the model used before?", "It checks every message from now on.", "Go back")) && modelAct("back"));
+  $("modelList")?.addEventListener("click", async (e) => {
     const { test, use } = e.target.closest("button")?.dataset ?? {};
     if (test) return modelAct("test", models[test].id);
     const m = use && models[use];
     if (!m) return;
-    const warn = m.verdict.better ? "" : `\n\nThe test says it isn't better: it ${m.verdict.against.join("; it ")}.`;
-    if (window.confirm(`Switch to ${m.name}? It checks every message from now on. You can go back.${warn}`)) modelAct("use", m.id);
+    const warn = m.verdict.better ? "" : ` The test says it isn't better: it ${m.verdict.against.join("; it ")}.`;
+    if ((await ask(`Switch to ${m.name}?`, `It checks every message from now on. You can go back.${warn}`, "Switch model", { danger: !m.verdict.better }))) modelAct("use", m.id);
   });
   $("datasetMakeBtn")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     try {
       await send("POST", "/api/review/datasets", { judged: $("trainingJudged").checked, fill: $("trainingFill").checked });
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     }
     loadTraining();
   });
   $("datasetList")?.addEventListener("click", async (e) => {
     const n = e.target.closest("[data-dataset]")?.dataset.dataset;
-    if (!n || !window.confirm(`Delete version ${n}? This can't be undone, and its number is not used again.`)) return;
+    if (!n || !(await ask(`Delete version ${n}?`, "This can't be undone, and its number is not used again.", `Delete version ${n}`, { danger: true }))) return;
     try {
       await send("DELETE", `/api/review/datasets/${n}`);
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     }
     loadTraining();
   });
   $("trainingClearBtn")?.addEventListener("click", async () => {
-    if (!window.confirm("Delete the training examples whose sentences have expired? This can't be undone. Examples still in the queue stay.")) return;
+    if (!(await ask("Delete the expired training examples?", "These are the ones whose sentences have expired. Examples still in the queue stay. This can't be undone.", "Delete examples", { danger: true }))) return;
     try {
       await send("DELETE", "/api/review/training/older");
       await loadTraining();
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     }
   });
   $("reviewRefreshBtn")?.addEventListener("click", loadReview);
@@ -507,9 +507,9 @@
     b.textContent = "Asking…";
     try {
       const r = await send("POST", "/api/review/judge", { limit: 10 });
-      if (r.errors?.length) window.alert(`Judged ${r.judged}. Errors: ${r.errors.join("; ")}`);
+      if (r.errors?.length) window.tell(`Judged ${r.judged}. Errors: ${r.errors.join("; ")}`);
     } catch (err) {
-      window.alert(err.message);
+      window.tell(err.message);
     } finally {
       b.textContent = was;
       loadReview();

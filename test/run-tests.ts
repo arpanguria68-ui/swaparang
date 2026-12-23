@@ -10901,3 +10901,18 @@ test("218. every field has a name, no text is under 12px, and grey text is reada
     }
   }
 });
+
+test("219. the app asks in its own words: no browser pop-ups, and one word for each idea", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const dir = path.join(process.cwd(), "public");
+  const read = (f: string) => fs.readFileSync(path.join(dir, f), "utf8");
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js"))) {
+    assert.doesNotMatch(read(f).replace(/^\s*\/\/.*$/gm, ""), /(?<![.\w])(?:window\.)?(?:confirm|prompt|alert)\(/, `${f}: "OK" doesn't say what happens`);
+    // forgetting to wait would treat every question as a yes
+    assert.doesNotMatch(read(f), /(?<!await |=> window\.|window\.)\bask\(/, `${f}: waits for the answer`);
+  }
+  const shown = [...read("index.html").matchAll(/>([^<]+)/g)].map((m) => m[1]).join(" ");
+  assert.doesNotMatch(shown, /cloak|decod|encod|redact|\bPII\b|harness/i, "hidden, stand-in, restored");
+  assert.ok(read("index.html").indexOf("/ask.js") < read("index.html").indexOf("/app.js"));
+});

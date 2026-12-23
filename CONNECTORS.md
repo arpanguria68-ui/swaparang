@@ -2,7 +2,7 @@
 
 Swaparang speaks the protocols agent harnesses already use. Point the harness at Swaparang instead of the model provider, and personal data is swapped for consistent fakes on the way out and restored on the way back. Every call is metered on a Swaparang key.
 
-Replace `https://swaparang.example.com` with your server, and `swp_...` with a key from the Gateway card. On the Gateway card, **Connect a harness** generates each snippet with your address and key filled in.
+Replace `https://swaparang.example.com` with your server, and `swp_...` with a key from the Access page. On the Access page, **Connect an app** generates each snippet with your address and key filled in.
 
 | Protocol | Endpoint | Used by |
 |---|---|---|

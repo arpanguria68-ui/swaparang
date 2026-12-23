@@ -34,17 +34,17 @@ export interface DocType {
 
 export const DOC_TYPES: DocType[] = [
   // identity documents: a photo, signature, chip or machine-readable lines that text replacement can't touch
-  { id: "passport", label: "Passport", hint: "Any country: P< machine-readable lines, passport / passeport / Reisepass / pasaporte / 护照", defaultAction: "block", why: "Photo and machine-readable lines can't be cloaked" },
-  { id: "national_id", label: "National identity card", hint: "ID card, DNI, carte d'identité, Personalausweis, NRIC, MyKad, Emirates ID, CNIC, 身份证, KTP, ID machine-readable lines", defaultAction: "block", why: "Photo, chip and machine-readable lines can't be cloaked" },
-  { id: "aadhaar", label: "Aadhaar card", hint: "UIDAI, 12-digit number in 4-4-4 groups, VID", defaultAction: "block", why: "Photo and QR code (which holds the card's details) can't be cloaked" },
-  { id: "pan", label: "PAN card", hint: "Income Tax Department, Permanent Account Number", defaultAction: "block", why: "Photo and signature can't be cloaked" },
-  { id: "voter_id", label: "Voter ID", hint: "Election Commission, elector's photo identity card, voter registration card", defaultAction: "block", why: "Photo can't be cloaked" },
-  { id: "driving_licence", label: "Driving licence", hint: "Driver's license, permis de conduire, Führerschein, licencia de conducir, DVLA, DMV, 運転免許証", defaultAction: "block", why: "Photo and signature can't be cloaked" },
-  { id: "residence_permit", label: "Residence permit or visa", hint: "Residence permit, green card, BRP, titre de séjour, Aufenthaltstitel, visa machine-readable lines, work permit", defaultAction: "block", why: "Photo and machine-readable lines can't be cloaked" },
+  { id: "passport", label: "Passport", hint: "Any country: P< machine-readable lines, passport / passeport / Reisepass / pasaporte / 护照", defaultAction: "block", why: "Photo and machine-readable lines can't be hidden" },
+  { id: "national_id", label: "National identity card", hint: "ID card, DNI, carte d'identité, Personalausweis, NRIC, MyKad, Emirates ID, CNIC, 身份证, KTP, ID machine-readable lines", defaultAction: "block", why: "Photo, chip and machine-readable lines can't be hidden" },
+  { id: "aadhaar", label: "Aadhaar card", hint: "UIDAI, 12-digit number in 4-4-4 groups, VID", defaultAction: "block", why: "Photo and QR code (which holds the card's details) can't be hidden" },
+  { id: "pan", label: "PAN card", hint: "Income Tax Department, Permanent Account Number", defaultAction: "block", why: "Photo and signature can't be hidden" },
+  { id: "voter_id", label: "Voter ID", hint: "Election Commission, elector's photo identity card, voter registration card", defaultAction: "block", why: "Photo can't be hidden" },
+  { id: "driving_licence", label: "Driving licence", hint: "Driver's license, permis de conduire, Führerschein, licencia de conducir, DVLA, DMV, 運転免許証", defaultAction: "block", why: "Photo and signature can't be hidden" },
+  { id: "residence_permit", label: "Residence permit or visa", hint: "Residence permit, green card, BRP, titre de séjour, Aufenthaltstitel, visa machine-readable lines, work permit", defaultAction: "block", why: "Photo and machine-readable lines can't be hidden" },
   { id: "social_security", label: "Social security or tax number card", hint: "SSN card, National Insurance, SIN, TFN, Steuer-ID, codice fiscale, CPF, BSN, carte Vitale", defaultAction: "block", why: "The card exists to carry one lifelong number" },
   { id: "health_insurance", label: "Health insurance card", hint: "Member ID, group number, RxBIN, Medicare, EHIC, Gesundheitskarte, NHS number", defaultAction: "block", why: "Health data and a member number on a card" },
   // financial and medical documents
-  { id: "cheque", label: "Cheque", hint: "Pay ... or bearer, pay to the order of, A/C payee, MICR line", defaultAction: "block", why: "Signature and MICR line can't be cloaked" },
+  { id: "cheque", label: "Cheque", hint: "Pay ... or bearer, pay to the order of, A/C payee, MICR line", defaultAction: "block", why: "Signature and MICR line can't be hidden" },
   { id: "medical", label: "Medical report or prescription", hint: "Patient, diagnosis, Rx, lab results, hospital; ordonnance, Rezept, receta", defaultAction: "block", why: "Health data is sensitive personal data" },
   { id: "tax_form", label: "Tax form or return", hint: "W-2, 1099, 1040, P60, Form 16, notice of assessment, Lohnsteuerbescheinigung, avis d'imposition", defaultAction: "text", why: "Mostly text, but often signed: only its cloaked text is sent" },
   { id: "bank_statement", label: "Bank statement", hint: "Statement of account, balances, IBAN, SWIFT, sort code; Kontoauszug, relevé de compte, extracto", defaultAction: "cloak", why: "Mostly text: names and account numbers are swapped" },

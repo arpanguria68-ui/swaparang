@@ -609,3 +609,32 @@ body.guest #lfBadge, body.guest #lsBadge { display: none !important; }
   .main input[type="checkbox"], .main input[type="radio"] { width: 20px; height: 20px; min-height: 0; margin: 0; }
   .main label:has(> input[type="checkbox"]), .main label:has(> input[type="radio"]) { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; }
 }
+
+/* ---------- questions (ask.js), and lists of things to add ---------- */
+.ask { width: min(440px, calc(100vw - 32px)); padding: 22px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.ask::backdrop { background: var(--overlay); }
+.ask h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.ask p { margin: 0 0 14px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ask .btn-row { justify-content: flex-end; margin-top: 16px; }
+.ask .btn.primary { width: auto; padding: 7px 14px; }
+.ask .btn { max-width: 100%; overflow-wrap: anywhere; }
+.as-btn { margin: 8px 0 12px; }
+.as-btn > summary { display: inline-flex; align-items: center; min-height: 34px; padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel); box-shadow: var(--shadow); color: var(--text); font-size: 13px; font-weight: 500; list-style: none; }
+.as-btn > summary::-webkit-details-marker { display: none; }
+.as-btn > summary::before { content: "+"; margin-right: 7px; font-size: 16px; line-height: 1; color: var(--accent); }
+.as-btn[open] > summary::before { content: "\2212"; }
+.as-btn > summary:hover { background: var(--inset); }
+@media (pointer: coarse), (max-width: 700px) {
+  .ask input { min-height: 44px; font-size: 16px; }
+  .as-btn > summary { min-height: 44px; padding: 7px 14px; }
+}
+@media (max-width: 700px) {
+  .table-wrap:has(> .cards) { max-height: none; }
+  .cards, .cards tbody, .cards tr, .cards td { display: block; }
+  .cards thead { display: none; }
+  .cards tr { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .cards tr:last-child { border-bottom: 0; }
+  .data-table.compact.cards td { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .cards td[data-label]::before { content: attr(data-label); flex: 0 0 116px; color: var(--muted); font-size: 12px; }
+  .data-table.compact.cards td:not([data-label]) { gap: 8px; padding-top: 8px; }
+}
