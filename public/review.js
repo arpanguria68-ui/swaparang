@@ -143,11 +143,13 @@
     const lines = [
       `${s.words} words: ${s.personal} personal, ${s.notPersonal} not personal${s.judgeOnly ? ` (${s.judgeOnly} answered only by the judge model)` : ""}.`,
       `${s.train} rows in the training file, ${s.val} in the check file.`,
+      s.older ? `${s.older} kept from sentences that have already expired.` : "",
       s.ready ? "Enough to try a fine-tune." : `Worth training from about ${s.need.words} words, with at least ${s.need.each} of each answer.`,
       s.heldBack.length ? `Left out, a real name was still in the text: ${list(s.heldBack)}.` : "",
       s.conflicts.length ? `Answered both ways, check these: ${list(s.conflicts)}.` : ""
     ];
     $("trainingSummary").innerHTML = lines.filter(Boolean).map((l) => `<div class="guard-model-note">${l}</div>`).join("");
+    $("trainingClearBtn").hidden = !s.older;
     link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}` : "", "Answer a word first");
     link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}` : "", "Not enough words yet to keep some aside");
   }
@@ -202,6 +204,15 @@
   });
 
   $("trainingJudged")?.addEventListener("change", loadTraining);
+  $("trainingClearBtn")?.addEventListener("click", async () => {
+    if (!window.confirm("Delete the training examples whose sentences have expired? This can't be undone. Examples still in the queue stay.")) return;
+    try {
+      await send("DELETE", "/api/review/training/older");
+      await loadTraining();
+    } catch (err) {
+      window.alert(err.message);
+    }
+  });
   $("reviewRefreshBtn")?.addEventListener("click", loadReview);
   $("reviewFilter")?.addEventListener("change", loadReview);
   $("reviewJudgeBtn")?.addEventListener("click", async () => {

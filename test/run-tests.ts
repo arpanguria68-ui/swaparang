@@ -10165,8 +10165,10 @@ test("207. training data: a surname beside the answered word is swapped too, wor
   answer("We close the books in March.", "March", false);
   answer("hi, this is neha gill from Pune", "neha", true);
   const set = await trainingSet(q.list());
-  const all = JSON.stringify(set.all);
-  for (const real of ["Ritu", "Sharma", "Devi", "neha", "gill"]) assert.ok(!new RegExp(`\\b${real}\\b`).test(all.replace(/\\n/g, " ")), `${real} in the training rows`);
+  // each sentence against its own names: a stand-in may by chance be the name in another one
+  for (const [mark, ...names] of [["parcel", "Ritu", "Sharma"], ["invoice", "Sharma", "Devi"], ["Pune", "neha", "gill"]]) {
+    for (const r of set.all.filter((r) => r.messages[1].content.includes(mark))) for (const real of names) assert.ok(!new RegExp(`\\b${real}\\b`).test(r.messages[1].content), `${real} in the ${mark} row`);
+  }
   assert.equal(set.summary.words + set.summary.heldBack.length, 4);
   assert.equal(set.summary.train + set.summary.val, set.all.length);
   assert.equal(set.summary.ready, false);
@@ -10178,3 +10180,60 @@ test("207. training data: a surname beside the answered word is swapped too, wor
   assert.equal(big.summary.words, 12, "the same sentence with another number is one word to learn from");
 });
 
+test("208. training examples outlive the queue's limit, with stand-ins only", async () => {
+  const { ReviewQueue } = await import("../src/review-queue.js");
+  const [fs, os, path] = [await import("node:fs"), await import("node:os"), await import("node:path")];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keep-"));
+  const filePath = path.join(dir, "review-queue.enc");
+  const open = (ttlDays: number) => new ReviewQueue({ filePath, secret: "a-test-secret-of-enough-length", ttlDays });
+  const answer = (q: InstanceType<typeof ReviewQueue>, text: string, span: string, personal: boolean) => {
+    const item = q.report({ text, span });
+    q.setLabel(item.id, { personal, ...(personal ? { kind: "PERSON" } : {}) }, "admin:t");
+    return item.id;
+  };
+  const inFile = async (q: InstanceType<typeof ReviewQueue>) => JSON.stringify((await q.training()).all);
+  const q = open(30);
+  const ritu = answer(q, "Ask Ritu Sharma about the parcel.", "Ritu", true);
+  answer(q, "We close the books in March with zubeda as usual.", "March", false);
+  const undone = answer(q, "The word Falcon is a project.", "Falcon", false);
+  await q.keepExamples();
+  q.clearLabel(undone);
+  q.flush();
+  await new Promise((r) => setTimeout(r, 20));
+
+  // everything is past the limit now, and the server has restarted
+  const later = open(1e-9);
+  const set = await later.training();
+  assert.equal(set.summary.words, 2);
+  assert.equal(set.summary.older, 2);
+  const text = JSON.stringify(set.all);
+  assert.ok(text.includes("March") && !/Ritu|Sharma/.test(text), "stand-ins only");
+  assert.ok(!text.includes("Falcon"), "an undone answer is not kept");
+  assert.equal(JSON.stringify((await later.training()).all), text, "the same examples every time");
+
+  // the remembered word is undone months later: its example goes as well
+  later.clearLabel(ritu);
+  assert.equal((await later.training()).summary.words, 1);
+  later.flush();
+
+  // a name answered later takes the older sentence it stands in with it
+  const again = open(30);
+  assert.ok((await inFile(again)).includes("zubeda"));
+  answer(again, "Please ring zubeda today.", "zubeda", true);
+  assert.ok(!(await inFile(again)).includes("zubeda"));
+
+  // the same sentence answered again after it expired replaces the earlier example
+  answer(again, "Lunch is at Falcon.", "Falcon", false);
+  await again.keepExamples();
+  again.flush();
+  const third = open(1e-9);
+  third.list();
+  third.flush();
+  const fourth = open(30);
+  answer(fourth, "Lunch is at Falcon.", "Falcon", false);
+  const words = (await fourth.training()).summary.words;
+  assert.equal(words, 2, "zubeda and Falcon, once each");
+  assert.equal(fourth.clearOlder(), 1);
+  assert.equal((await fourth.training()).summary.words, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
