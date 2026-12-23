@@ -38,8 +38,8 @@ import {
   KIND_LABELS,
   type DecisionTrace
 } from "./decision.js";
-import { encodeText, encodeValue } from "./encoder.js";
-import { isNameStopword } from "./names.js";
+import { encodeText, encodeValue, nameFirst } from "./encoder.js";
+import { detectPersonNames, isNameStopword } from "./names.js";
 import { isAlsoWord, namesNobody } from "./plain-words.js";
 import { conceptForLabel, isPrivateEndpoint } from "./text-model.js";
 
@@ -416,6 +416,8 @@ async function safeContext(item: ReviewItem, word: (scratch: SwaparangState) => 
   const at = item.context.indexOf(item.span);
   const before = at >= 0 ? item.context.slice(0, at) : item.context;
   const after = at >= 0 ? item.context.slice(at + item.span.length) : "";
+  // names are read from the whole sentence: cut in two, "Sharma" of "Ritu Sharma" no longer looks like one
+  await nameFirst([item.context], scratch);
   const w = word(scratch);
   const [b, a] = [(await encodeText(before, scratch)).cloaked, (await encodeText(after, scratch)).cloaked];
   return `${b}${w}${a}`;
@@ -515,18 +517,62 @@ const LETTERS = "ABCDEFGHIJ";
  * `judged: false` leaves out items only a judge model answered.
  */
 export async function trainingRows(items: ReviewItem[], opts?: { judged?: boolean }): Promise<TrainingRow[]> {
-  const rows: TrainingRow[] = [];
+  return (await trainingSet(items, opts)).all;
+}
+
+/** Guideline before a fine-tune is worth running: answered words, and of each answer */
+export const TRAIN_MIN_WORDS = 200;
+export const TRAIN_MIN_EACH = 50;
+
+export interface TrainingSet {
+  all: TrainingRow[];
+  /** the same rows split by word, about one word in ten kept aside to check the new model with */
+  train: TrainingRow[];
+  val: TrainingRow[];
+  summary: {
+    words: number;
+    personal: number;
+    notPersonal: number;
+    judgeOnly: number;
+    rows: number;
+    train: number;
+    val: number;
+    /** words left out because a real name was still in the text after swapping */
+    heldBack: string[];
+    /** words answered both ways: fine if the sentences differ, worth a look */
+    conflicts: string[];
+    ready: boolean;
+    need: { words: number; each: number };
+  };
+}
+
+// "Ritu Sharma", "Dr Sharma Ritu": a capitalised word right beside a person's name is taken as part of it
+function besideName(context: string, span: string): string[] {
+  const at = context.indexOf(span);
+  if (at < 0) return [];
+  const before = context.slice(0, at).match(/(?:\p{Lu}[\p{L}'’-]+[ \t]+){1,2}$/u)?.[0] ?? "";
+  const after = context.slice(at + span.length).match(/^(?:[ \t]+\p{Lu}[\p{L}'’-]+){1,2}/u)?.[0] ?? "";
+  return `${before} ${after}`.split(/\s+/).filter((w) => w && !isNameStopword(w));
+}
+
+/** The answered words as a cleaned dataset (the queue already holds each word and sentence once) */
+export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean }): Promise<TrainingSet> {
+  const train: TrainingRow[] = [];
+  const val: TrainingRow[] = [];
+  const all: TrainingRow[] = [];
+  const answers = new Map<string, Set<boolean>>();
+  const heldBack: string[] = [];
+  let words = 0;
+  let personal = 0;
+  let judgeOnly = 0;
   const known = knownPersonal(items);
   for (const item of items) {
     const ans = item.label ?? (opts?.judged === false ? undefined : item.judge);
     if (!ans || !item.context) continue; // a remembered word whose sentence has expired teaches nothing
     let shown = item.span;
-    const state = await safeContext(item, (scratch) => {
-      if (!ans.personal) return item.span;
-      const fake = encodeValue(item.span, conceptForLabel(ans.kind ?? "PERSON"), scratch);
-      shown = fake && fake !== item.span ? likeOriginal(fake, item.span, ans.kind) : shapeOf(item.span);
-      return shown;
-    }, known);
+    let state = "";
+    let clean = false;
+    const beside = ans.personal && (ans.kind ?? "PERSON") === "PERSON" ? besideName(item.context, item.span) : [];
     const row = (q: string, options: string[], letter: string): TrainingRow => ({
       messages: [
         { role: "system", content: SYSTEM_LETTER },
@@ -534,13 +580,65 @@ export async function trainingRows(items: ReviewItem[], opts?: { judged?: boolea
         { role: "assistant", content: letter }
       ]
     });
-    rows.push(row(PERSONAL_QUESTION(shown), PERSONAL_OPTIONS, ans.personal ? "B" : "A"));
+    for (let attempt = 0; attempt < 4; attempt++) {
+      state = await safeContext(item, (scratch) => {
+        for (const w of beside) encodeValue(w, "PersonName", scratch);
+        if (!ans.personal) return item.span;
+        const fake = encodeValue(item.span, conceptForLabel(ans.kind ?? "PERSON"), scratch);
+        shown = fake && fake !== item.span ? likeOriginal(fake, item.span, ans.kind) : shapeOf(item.span);
+        // a lone first name or surname is replaced by one word, not a full name
+        if ((ans.kind ?? "PERSON") === "PERSON" && !/\s/.test(item.span.trim())) shown = shown.split(" ")[0];
+        return shown;
+      }, known);
+      // last check: no part of a name seen in the original may be left, apart from a word judged not personal
+      // only names from this sentence: a stand-in may well match someone else's name further down the queue
+      const here = known.map((k) => k.span).filter((s) => item.context.includes(s));
+      const real = [...detectPersonNames(item.context).map((h) => h.match), ...here, ...beside, ...(ans.personal ? [item.span] : [])];
+      const own = new Set(ans.personal ? [] : item.span.toLowerCase().split(/\s+/));
+      const left = new Set(state.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+      if (real.some((r) => r.toLowerCase().split(/\s+/).some((t) => t.length > 2 && !own.has(t) && !isNameStopword(t) && left.has(t)))) {
+        continue; // try other stand-ins: a made-up name may simply match a real one
+      }
+      clean = true;
+      break;
+    }
+    if (!clean) {
+      heldBack.push(item.span);
+      continue;
+    }
+    const made = [row(PERSONAL_QUESTION(shown), PERSONAL_OPTIONS, ans.personal ? "B" : "A")];
     if (ans.personal && ans.kind) {
       const k = KIND_LABELS.indexOf(ans.kind);
-      if (k >= 0) rows.push(row(KIND_QUESTION(shown), KIND_OPTIONS, LETTERS[k]));
+      if (k >= 0) made.push(row(KIND_QUESTION(shown), KIND_OPTIONS, LETTERS[k]));
     }
+    const word = item.span.trim().toLowerCase();
+    answers.set(word, (answers.get(word) ?? new Set()).add(ans.personal));
+    words++;
+    if (ans.personal) personal++;
+    if (!item.label) judgeOnly++;
+    all.push(...made);
+    // split by word, so the check file holds words the training file never saw
+    (crypto.createHash("sha256").update(word).digest()[0] % 10 === 0 ? val : train).push(...made);
   }
-  return rows;
+  const notPersonal = words - personal;
+  return {
+    all,
+    train,
+    val,
+    summary: {
+      words,
+      personal,
+      notPersonal,
+      judgeOnly,
+      rows: all.length,
+      train: train.length,
+      val: val.length,
+      heldBack,
+      conflicts: [...answers].filter(([, a]) => a.size > 1).map(([w]) => w),
+      ready: words >= TRAIN_MIN_WORDS && Math.min(personal, notPersonal) >= TRAIN_MIN_EACH,
+      need: { words: TRAIN_MIN_WORDS, each: TRAIN_MIN_EACH }
+    }
+  };
 }
 
 export interface OcrRow {
