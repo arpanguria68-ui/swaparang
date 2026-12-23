@@ -10912,7 +10912,7 @@ test("219. the app asks in its own words: no browser pop-ups, and one word for e
     // forgetting to wait would treat every question as a yes
     assert.doesNotMatch(read(f), /(?<!await |=> window\.|window\.)\bask\(/, `${f}: waits for the answer`);
   }
-  const shown = read("index.html").replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ");
+  const shown = [...read("index.html").matchAll(/>([^<]+)/g)].map((m) => m[1]).join(" ");
   assert.doesNotMatch(shown, /cloak|decod|encod|redact|\bPII\b|harness/i, "hidden, stand-in, restored");
   assert.ok(read("index.html").indexOf("/ask.js") < read("index.html").indexOf("/app.js"));
 });
