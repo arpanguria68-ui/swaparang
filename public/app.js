@@ -2007,7 +2007,7 @@ async function loadAccessRequests() {
   const box = document.getElementById("accessRequests");
   const res = await fetch("/api/access-requests").catch(() => null);
   if (!box || !res?.ok) return;
-  const { enabled, emails, requests } = await res.json();
+  const { enabled, emails, notify, requests } = await res.json();
   box.hidden = !enabled;
   if (!enabled) return;
   box.innerHTML = `<h3 style="margin:18px 0 8px;">Requests for access (${requests.length})</h3>${
@@ -2017,10 +2017,21 @@ async function loadAccessRequests() {
             (r) =>
               `<tr><td>${escapeHtml(r.email)}</td><td style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:180px;">${escapeHtml(r.note || "No note")}</td><td>${escapeHtml(r.at.slice(0, 10))}</td><td class="user-actions">${emails ? `<button class="btn small primary" data-req-invite="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Email invite</button> ` : ""}<button class="btn small${emails ? "" : " primary"}" data-req-add="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Create account</button> <button class="btn small" data-req-del="${escapeHtml(r.id)}" data-email="${escapeHtml(r.email)}">Dismiss</button></td></tr>`
           )
-          .join("")}</tbody></table></div><div class="cell-sub" style="margin:8px 0 18px;">${emails ? "Email invite sends them a link to set their own password. With Create account, you send the details yourself. " : "Nothing is emailed for you: send the username and temporary password yourself; they choose their own when they first sign in. "}Requests are deleted once answered, or after 90 days.</div>`
+          .join("")}</tbody></table></div><div class="cell-sub" style="margin:8px 0 18px;">${emails ? "Email invite sends them a link to set up their account. With Create account, you send the details yourself. " : "Nothing is emailed for you: send the username and temporary password yourself; they choose their own when they first sign in. "}Requests are deleted once answered, or after 90 days.</div>`
       : `<div class="cell-sub" style="margin-bottom:18px;">No one is waiting.</div>`
-  }`;
+  }${emails ? `<form id="reqNotify" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px;"><label for="reqNotifyEmail">Email me when someone asks</label><input id="reqNotifyEmail" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" value="${escapeHtml(notify)}" style="flex:0 1 260px;" /><button class="btn small" type="submit">Save</button><span class="cell-sub">${notify ? "On. Clear the address and save to stop." : "Off."}</span></form>` : ""}`;
 }
+
+document.getElementById("accessRequests")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const status = document.getElementById("userStatus");
+  const email = document.getElementById("reqNotifyEmail").value.trim();
+  status.textContent = "Saving...";
+  const res = await fetch("/api/access-requests/notify", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
+  const data = await res.json().catch(() => ({}));
+  status.textContent = !res.ok ? data.error || "That didn't work." : data.notify ? `Saved. A first email is on its way to ${data.notify}.` : "Saved. You won't be emailed about requests.";
+  if (res.ok) loadAccessRequests();
+});
 
 // closing the form means this account isn't being made after all
 document.getElementById("addUserBox")?.addEventListener("toggle", (e) => {
