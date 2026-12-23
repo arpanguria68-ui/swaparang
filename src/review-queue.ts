@@ -34,6 +34,7 @@ import { SwaparangState } from "./cache.js";
 import {
   excerpt,
   decisionPrompt,
+  namesPrompt,
   SYSTEM_LETTER,
   PERSONAL_QUESTION,
   PERSONAL_OPTIONS,
@@ -46,6 +47,7 @@ import { encodeText, encodeValue, nameFirst } from "./encoder.js";
 import { detectPersonNames, isKnownName, isNameStopword } from "./names.js";
 import { isAlsoWord, namesNobody } from "./plain-words.js";
 import { conceptForLabel, isPrivateEndpoint } from "./text-model.js";
+import { madeUpExamples, type MadeUp } from "./training-fill.js";
 
 export type ReviewKind = "PERSON" | "ADDRESS" | "ORG" | "ID" | "CONTACT";
 const KINDS: ReviewKind[] = ["PERSON", "ADDRESS", "ORG", "ID", "CONTACT"];
@@ -491,7 +493,7 @@ export class ReviewQueue {
   }
 
   /** the cleaned dataset: what is in the queue now, and the examples kept from before */
-  async training(opts?: { judged?: boolean }): Promise<TrainingSet> {
+  async training(opts?: { judged?: boolean; full?: boolean }): Promise<TrainingSet> {
     await this.keepExamples();
     if (opts?.judged !== false) for (const i of [...this.items]) if (i.judge) await this.nameOthers(i);
     return trainingSet(this.list(), { ...opts, kept: this.kept, named: !!this.opts.findNames });
@@ -666,6 +668,10 @@ export interface TrainingSet {
     val: number;
     /** examples whose sentence has already left the queue */
     older: number;
+    /** rows that teach the model to list the names in a text */
+    nameLists: number;
+    /** invented examples in the training file (never in the check file, never counted in `words`) */
+    madeUp: { personal: number; notPersonal: number; documents: number };
     /** examples by where they came from */
     origins: Record<ItemOrigin, number>;
     /** words left out because a real name was still in the text after swapping */
@@ -706,6 +712,8 @@ export interface TrainingExample {
   origin?: ItemOrigin;
   /** made-up words in `state` */
   fakes: string[];
+  /** everyone named in `state` (stand-ins), in order */
+  names?: string[];
 }
 
 // ponytail: the whole file is rewritten at each answer, fine at this size; append-only if it ever has to grow
@@ -740,9 +748,11 @@ async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPerso
   const own = new Set(ans.personal ? [] : item.span.toLowerCase().split(/\s+/));
   const original = new Set(wordsOf(item.context));
   let shown = item.span;
+  let vault: SwaparangState | undefined;
   // a made-up name may simply match a real one: try other stand-ins before giving up
   for (let attempt = 0; attempt < 4; attempt++) {
     const state = await safeContext(item, (scratch) => {
+      vault = scratch;
       for (const w of beside) encodeValue(w, "PersonName", scratch);
       if (!ans.personal) return item.span;
       const fake = encodeValue(item.span, conceptForLabel(ans.kind ?? "PERSON"), scratch);
@@ -753,16 +763,21 @@ async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPerso
     }, known);
     // no part of a name seen in the original may be left, apart from a word judged not personal
     const left = new Set(wordsOf(state));
+    const stands = vault!.vault.allRecords().filter((r) => r.concept === "PersonName").map((r) => r.fake);
+    const people = [...new Set([...stands, ...(ans.personal && person ? [shown] : [])])].filter((n) => state.includes(n));
+    const names = people.filter((n) => !people.some((o) => o !== n && o.includes(n))).sort((a, b) => state.indexOf(a) - state.indexOf(b));
+    // a list that leaves someone out would teach the model to miss them
+    const sure = detectPersonNames(state).every((h) => names.some((n) => n.includes(h.match) || h.match.includes(n)));
     if (real.some((r) => r.toLowerCase().split(/\s+/).some((t) => t.length > 2 && !own.has(t) && !isNameStopword(t) && left.has(t)))) continue;
     // split by word, so the check file holds words the training file never saw
     const val = crypto.createHash("sha256").update(item.span.trim().toLowerCase()).digest()[0] % 10 === 0;
-    return { id: item.id, state, shown, personal: ans.personal, ...(ans.kind ? { kind: ans.kind } : {}), ...(item.origin ? { origin: item.origin } : {}), val, fakes: [...left].filter((w) => !original.has(w)) };
+    return { id: item.id, state, shown, personal: ans.personal, ...(ans.kind ? { kind: ans.kind } : {}), ...(item.origin ? { origin: item.origin } : {}), val, fakes: [...left].filter((w) => !original.has(w)), ...(sure ? { names } : {}) };
   }
   return undefined;
 }
 
 /** An example in the decision model's prompt layout. Made at export, so a new layout needs no new answers */
-function rowsOf(k: TrainingExample): TrainingRow[] {
+function rowsOf(k: Pick<TrainingExample, "state" | "shown" | "personal" | "kind">): TrainingRow[] {
   const row = (q: string, options: string[], letter: string): TrainingRow => ({
     messages: [
       { role: "system", content: SYSTEM_LETTER },
@@ -774,10 +789,47 @@ function rowsOf(k: TrainingExample): TrainingRow[] {
   return [row(PERSONAL_QUESTION(k.shown), PERSONAL_OPTIONS, k.personal ? "B" : "A"), ...(kind >= 0 ? [row(KIND_QUESTION(k.shown), KIND_OPTIONS, LETTERS[kind])] : [])];
 }
 
+const namesRow = (state: string, names: string[]): TrainingRow => ({
+  messages: [...namesPrompt(state), { role: "assistant", content: `Names: ${names.join(", ") || "none"}` }]
+});
+
+/** Each answer gets at least this many examples in the training file, half of them from documents */
+const FILL_EACH = 100;
+
+/**
+ * Made-up examples for what the answered ones lack: as many of one answer as of the other, and as many
+ * from documents as from messages. Nothing answered, nothing filled: a file of only made-up examples
+ * would teach the model nothing about its own mistakes.
+ */
+function fillFor(examples: TrainingExample[]): MadeUp[] {
+  const real = examples.filter((k) => !k.val);
+  if (!real.length) return [];
+  const count = (personal: boolean, doc?: boolean) => real.filter((k) => k.personal === personal && (doc === undefined || (k.origin === "pdf" || k.origin === "word") === doc)).length;
+  const target = Math.max(FILL_EACH, count(true), count(false));
+  // a word people answered, or one kept aside for the check file, is not used here
+  const taken = new Set(examples.flatMap((k) => wordsOf(k.shown)));
+  return [true, false].flatMap((personal) => {
+    const need = target - count(personal);
+    const docs = Math.min(need, Math.max(0, Math.round(target / 2) - count(personal, true)));
+    const written = madeUpExamples(personal, "pdf", docs, taken);
+    return [...written, ...madeUpExamples(personal, "text", need - written.length, taken)];
+  });
+}
+
+/** Answers mixed, the same way every time: a file sorted by answer trains badly */
+function inMixedOrder(rows: TrainingRow[], mix: boolean): TrainingRow[] {
+  if (!mix) return rows;
+  return rows
+    .map((r) => ({ r, k: crypto.createHash("sha256").update(JSON.stringify(r)).digest("hex") }))
+    .sort((a, b) => a.k.localeCompare(b.k))
+    .map((x) => x.r);
+}
+
 /** The answered words as a cleaned dataset, with the examples `kept` from sentences that have expired */
-export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean; kept?: TrainingExample[]; /** hold back sentences not yet read for other names */ named?: boolean }): Promise<TrainingSet> {
+export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean; kept?: TrainingExample[]; /** hold back sentences not yet read for other names */ named?: boolean; /** add name lists and made-up examples to the training file */ full?: boolean }): Promise<TrainingSet> {
   const known = knownPersonal(items);
   const kept = new Map((opts?.kept ?? []).map((k) => [k.id, k]));
+  const labelled = new Set(items.filter((i) => i.label).map((i) => i.id));
   const examples: TrainingExample[] = [];
   const answers = new Map<string, Set<boolean>>();
   const answered = (word: string, personal: boolean) => answers.set(word.trim().toLowerCase(), (answers.get(word.trim().toLowerCase()) ?? new Set()).add(personal));
@@ -808,7 +860,10 @@ export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean
   const personal = examples.filter((k) => k.personal).length;
   const notPersonal = words - personal;
   const all = examples.flatMap(rowsOf);
-  const train = examples.filter((k) => !k.val).flatMap(rowsOf);
+  const byPeople = examples.filter((k) => !k.val && (kept.has(k.id) || labelled.has(k.id)));
+  const lists = opts?.full ? byPeople.filter((k) => k.names).map((k) => namesRow(k.state, k.names!)) : [];
+  const made = opts?.full ? fillFor(examples) : [];
+  const train = inMixedOrder([...examples.filter((k) => !k.val).flatMap(rowsOf), ...lists, ...made.flatMap((m) => [...rowsOf(m), namesRow(m.state, m.names)])], !!opts?.full);
   const val = examples.filter((k) => k.val).flatMap(rowsOf);
   return {
     all,
@@ -823,6 +878,8 @@ export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean
       train: train.length,
       val: val.length,
       older: kept.size,
+      nameLists: lists.length + made.length,
+      madeUp: { personal: made.filter((m) => m.personal).length, notPersonal: made.filter((m) => !m.personal).length, documents: made.filter((m) => m.origin === "pdf").length },
       origins: Object.fromEntries(ORIGINS.map((o) => [o, examples.filter((k) => (k.origin ?? "text") === o).length])) as Record<ItemOrigin, number>,
       heldBack,
       conflicts: [...answers].filter(([, a]) => a.size > 1).map(([w]) => w),

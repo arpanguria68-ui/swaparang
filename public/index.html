@@ -945,6 +945,7 @@
             <p class="subtitle">Your answered words, cleaned for fine-tuning the model: each word and sentence once, names swapped for stand-ins, and anything with a real name still in it left out. These cleaned copies stay after the real text expires; Undo or Remove deletes them. Read a file through before it leaves this server.</p>
             <div id="trainingSummary" aria-live="polite"></div>
             <label class="traffic-auto"><input type="checkbox" id="trainingJudged" checked /> Include words only the judge model answered</label>
+            <label class="traffic-auto"><input type="checkbox" id="trainingFill" checked /> Add made-up examples so both answers, and messages and documents, are balanced</label>
             <div class="btn-row">
               <a id="reviewExportBtn" class="btn small primary" download>Download training file</a>
               <a id="reviewExportValBtn" class="btn small" download>Download check file</a>

@@ -141,7 +141,8 @@
 
   async function loadTraining() {
     const judged = $("trainingJudged").checked ? "1" : "0";
-    const res = await fetch(`/api/review/training?judged=${judged}`).catch(() => null);
+    const fill = $("trainingFill").checked ? "1" : "0";
+    const res = await fetch(`/api/review/training?judged=${judged}&fill=${fill}`).catch(() => null);
     if (!res?.ok) return;
     const s = await res.json();
     $("trainingState").textContent = s.ready ? `ready, ${s.words} words` : `${s.words} of ${s.need.words} words`;
@@ -150,6 +151,7 @@
       `${s.words} words: ${s.personal} personal, ${s.notPersonal} not personal${s.judgeOnly ? ` (${s.judgeOnly} answered only by the judge model)` : ""}.`,
       `${s.train} rows in the training file, ${s.val} in the check file.`,
       s.words ? `From: ${[["text", "messages"], ["pdf", "PDFs"], ["word", "Word files"], ["image", "images"]].map(([k, t]) => `${t} ${s.origins[k]}`).join(", ")}.` : "",
+      s.madeUp.personal + s.madeUp.notPersonal ? `Made-up examples added to the training file: ${s.madeUp.personal} personal, ${s.madeUp.notPersonal} not personal, ${s.madeUp.documents} of them written like documents. None are in the check file or count towards the ${s.need.words}.` : "",
       s.older ? `${s.older} kept from sentences that have already expired.` : "",
       s.ready ? "Enough to try a fine-tune." : `Worth training from about ${s.need.words} words, with at least ${s.need.each} of each answer.`,
       s.heldBack.length ? `Left out, a real name was still in the text: ${list(s.heldBack)}.` : "",
@@ -157,8 +159,8 @@
     ];
     $("trainingSummary").innerHTML = lines.filter(Boolean).map((l) => `<div class="guard-model-note">${l}</div>`).join("");
     $("trainingClearBtn").hidden = !s.older;
-    link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}` : "", "Answer a word first");
-    link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}` : "", "Not enough words yet to keep some aside");
+    link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}&fill=${fill}` : "", "Answer a word first");
+    link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}&fill=${fill}` : "", "Not enough words yet to keep some aside");
   }
 
   async function loadReview() {
@@ -211,6 +213,7 @@
   });
 
   $("trainingJudged")?.addEventListener("change", loadTraining);
+  $("trainingFill")?.addEventListener("change", loadTraining);
   $("trainingClearBtn")?.addEventListener("click", async () => {
     if (!window.confirm("Delete the training examples whose sentences have expired? This can't be undone. Examples still in the queue stay.")) return;
     try {

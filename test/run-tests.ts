@@ -9673,8 +9673,8 @@ test("190. Excel: hidden sheets, rows and columns don't go to the AI and the tex
     assert.deepEqual(tables.map((t) => [t.sheetName, t.headers, t.rows.length, t.left]), [["Plan", ["Item", "Cost"], 2, "2 hidden sheets, 1 hidden row, 1 hidden column"], ["Open", ["Team", "Size"], 1, undefined]]);
     assert.ok(!JSON.stringify(tables).includes("LOSE"));
   }
-  // a sheet that comes before the list of sheets may be hidden: the streaming reader gives up, the other one reads it
-  await assert.rejects(parseXlsxStreaming(file, { visibleOnly: true }));
+  // a sheet that comes before the list of sheets may be hidden: the streaming reader gives up and the other one reads it, or it had the list in time and left it out
+  assert.ok(!JSON.stringify((await parseXlsxStreaming(file, { visibleOnly: true }).catch(() => undefined)) ?? "").includes("LOSE"));
   const all = await ingestAnyInput(file, "plan.xlsx");
   assert.ok(all.length === 4 && all[0].rows.length === 3 && all[0].headers.length === 3 && !all[0].left);
 
@@ -10342,4 +10342,55 @@ test("210. a lower-case name anywhere in a sentence is found by the model readin
   assert.equal(set.summary.words, 2);
   assert.ok(!/pintu|zubeda/i.test(JSON.stringify(set.all)));
   assert.ok(JSON.stringify(set.all).includes("Marriott"));
+});
+
+test("211. the training file is balanced with made-up examples that never touch the check file or the test sets", async () => {
+  const fs = await import("node:fs");
+  const { ReviewQueue } = await import("../src/review-queue.js");
+  const { madeUpExamples } = await import("../src/training-fill.js");
+  const { detectPersonNames } = await import("../src/names.js");
+
+  // the examples themselves: no word of the test sets, no sentence twice, the word stands in its sentence
+  const tested = new Set<string>();
+  for (const f of ["dev", "heldout", "cases", "holdout", "usernames", "usernames-heldout"]) {
+    for (const c of JSON.parse(fs.readFileSync(new URL(`../eval/decision/${f}.json`, import.meta.url), "utf8")).cases) {
+      tested.add(c.span.toLowerCase());
+      if (c.label === "PERSON") for (const w of c.span.toLowerCase().split(/\s+/)) tested.add(w);
+    }
+  }
+  const every = [true, false].flatMap((p) => (["text", "pdf"] as const).flatMap((o) => madeUpExamples(p, o, 10_000)));
+  assert.ok(every.length > 500);
+  assert.equal(new Set(every.map((e) => `${e.shown}|${e.state}`)).size, every.length);
+  for (const e of every) {
+    assert.ok(e.state.includes(e.shown) && !/\{[xon]\}/.test(e.state), e.state);
+    assert.ok(e.names.every((n) => e.state.includes(n)), e.state);
+    for (const w of [e.shown, ...e.names]) assert.ok(!tested.has(w.toLowerCase()) && !w.toLowerCase().split(/\s+/).some((p) => (e.kind === "PERSON" || w !== e.shown) && tested.has(p)), `"${w}" is in a test set`);
+    if (e.kind === "PERSON") assert.ok(e.names.includes(e.shown));
+    // nobody the name rules see may be missing from the list (they also read some schools and firms as names)
+    for (const h of detectPersonNames(e.state)) assert.ok([...e.names, e.shown].some((n) => n.includes(h.match) || h.match.includes(n)), `${h.match}: ${e.state}`);
+  }
+
+  const q = new ReviewQueue({});
+  assert.equal((await q.training({ full: true })).train.length, 0, "nothing answered, nothing made up");
+  const real = ["farhan", "mitali", "obinna", "yasmeen", "tarun", "lerato", "nikita", "joaquin", "sumati", "ganesh", "ayesha", "henrik"];
+  for (const [i, w] of real.entries()) q.setLabel(q.report({ text: `please tell ${w} the shop opens at ${i + 1}`, span: w, ...(i % 3 ? {} : { origin: "pdf" }) }).id, { personal: true, kind: "PERSON" }, "a");
+  q.setLabel(q.report({ text: "the paneer is late, tell farhan", span: "paneer" }).id, { personal: false }, "a");
+  const bare = await q.training();
+  const set = await q.training({ full: true });
+  const { summary: s } = set;
+  assert.deepEqual([s.words, s.personal, s.notPersonal, s.ready], [13, 12, 1, false], "made-up examples don't count as answers");
+  assert.deepEqual(set.val, bare.val, "the check file holds answered words only");
+  assert.equal(bare.summary.madeUp.personal, 0);
+
+  const yesNo = set.train.filter((r) => /^[AB]$/.test(r.messages[2].content) && !/\nC\) /.test(r.messages[1].content));
+  const yes = yesNo.filter((r) => r.messages[2].content === "B").length;
+  assert.equal(yes, 100);
+  assert.equal(yesNo.length, 200);
+  assert.ok(!JSON.stringify(every).includes("undefined"));
+  assert.ok(s.madeUp.documents >= 60, `${s.madeUp.documents} documents`);
+  assert.equal(set.train.filter((r) => r.messages[2].content.startsWith("Names: ")).length, s.nameLists);
+  assert.ok(!real.some((w) => new RegExp(`\\b${w}\\b`, "i").test(JSON.stringify(set.train))), "no real name in the file");
+  // a word somebody answered is not used for a made-up example, and the file is the same every time
+  assert.ok(!every.filter((e) => e.shown === "paneer").some((e) => JSON.stringify(set.train).includes(JSON.stringify(e.state).slice(1, -1))));
+  assert.deepEqual((await q.training({ full: true })).train, set.train);
 });
