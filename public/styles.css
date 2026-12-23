@@ -506,6 +506,12 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--a
 .review-ctx mark { background: var(--warn-bg); color: var(--warn-ink); border-radius: 3px; padding: 0 2px; font-weight: 600; }
 .review-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .review-actions select { font-size: 12px; }
+.review-one { border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin: 10px 0; }
+.review-one h4 { margin: 8px 0; font-size: 20px; overflow-wrap: anywhere; }
+.review-one .review-ctx { max-width: 70ch; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 10px; }
+.review-one .review-crop { max-width: 100%; max-height: 120px; margin: 8px 0; }
+.review-one kbd { font: inherit; font-size: 11px; opacity: 0.7; margin-left: 4px; }
+.review-one .btn { min-height: 40px; }
 .review-report { display: grid; gap: 10px; }
 .review-report label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 .review-report-row { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 10px; align-items: end; }
