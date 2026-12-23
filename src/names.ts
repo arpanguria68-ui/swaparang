@@ -116,6 +116,21 @@ const LEAD_ONLY = new Set(
   ]
 );
 
+/**
+ * More words that open a request or a sentence ("Remind Priya Sharma", "Unfortunately Aarav Mehta"). Left off
+ * only when two more words follow. A word that is also somebody's name (Chase, Grant, Mark) stays out:
+ * hiding a verb is a smaller mistake than showing a name.
+ */
+export const REQUESTS = new Set(
+  (
+    "remind notify inform invite congratulate escalate schedule reschedule onboard interview reassure nudge ping transfer welcome visit assign " +
+    "reassign forward introduce hire promote warn alert phone pay repay reimburse refund charge credit debit message text reply respond reach help assist " +
+    "meet book register enrol enroll approve reject block unblock suspend activate deactivate upgrade downgrade review compare describe explain draft " +
+    "write prepare include exclude move follow thank apologise apologize advise consult convince persuade evaluate assess locate identify track " +
+    "today yesterday tomorrow however because although unfortunately meanwhile apparently hopefully recently currently once after before while since"
+  ).split(" ")
+);
+
 // Last words of things: "the Blue Line", "the Grace Hotel" are nobody, though Blue and Grace are first
 // names. Counts only after "the", and never against a known surname, a title or a cue.
 const THINGS = new Set(
@@ -182,6 +197,12 @@ const before = (text: string, at: number) => text.slice(Math.max(0, at - 100), a
 /** A first name or surname on the lists, whatever its case */
 export const isKnownName = (word: string): boolean => SURNAMES.has(norm(word)) || nameGender(word) !== null;
 
+/** A name a model found, without the verb it took along: "Escalate Rahul Verma" -> "Rahul Verma" */
+export function withoutRequest(name: string): string {
+  const words = name.split(/\s+/);
+  return words.length > 2 && REQUESTS.has(norm(words[0])) ? name.slice(words[0].length).trimStart() : name;
+}
+
 interface Word {
   word: string;
   start: number;
@@ -230,6 +251,7 @@ function judge(text: string, run: Word[]): Run {
     if (CUE_BEFORE.test(`${tokens[0].word} `)) cue = true;
     tokens.shift();
   }
+  while (!honorific && tokens.length > 2 && REQUESTS.has(norm(tokens[0].word))) tokens.shift();
   if (tokens.length === 0 || tokens.length > 4) return none;
   // Possessive belongs to the sentence, not the name: "Arjun Mehta's card" -> "Arjun Mehta" so it
   // maps to the same vault entry (and fake) as the name column, and "'s" stays in the text

@@ -10916,3 +10916,43 @@ test("219. the app asks in its own words: no browser pop-ups, and one word for e
   assert.doesNotMatch(shown, /cloak|decod|encod|redact|\bPII\b|harness/i, "hidden, stand-in, restored");
   assert.ok(read("index.html").indexOf("/ask.js") < read("index.html").indexOf("/app.js"));
 });
+
+test("222. Playground: the preview of pasted text finds names with the same models as real traffic, and says so when they are down", async () => {
+  let down = false;
+  const { app } = createApp({
+    auth: "off", salt: "pg-try", gatewayPath: null, guardrailsPath: null, rulesPath: null, mcpHttp: false,
+    textDetector: async (t: string) => {
+      if (down) throw new Error("model offline");
+      return t.includes("zorvan quell") ? [{ text: "zorvan quell", label: "PERSON" }] : [];
+    }
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise((r) => server.once("listening", r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const attempt = (text: string) => fetch(`${base}/api/rules/try`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+    // a name only the model can know: no rule or list has it
+    const seen = await (await attempt("please call zorvan quell today")).json();
+    assert.doesNotMatch(seen.aiSees, /zorvan|quell/i);
+    assert.match(seen.aiSees, /^please call .+ today$/);
+    assert.deepEqual([seen.hidden, seen.modelDown], [1, false]);
+    down = true;
+    const rulesOnly = await (await attempt("please call mirelle ostrand today")).json();
+    assert.equal(rulesOnly.modelDown, true, "a preview without the name check says so");
+  } finally {
+    server.close();
+  }
+});
+
+test("221. Names: the verb that opens a request isn't part of the name, and a real first name always is", async () => {
+  const { REQUESTS, detectPersonNames, isKnownName, withoutRequest } = await import("../src/names.js");
+  // the same for a name the models found
+  assert.deepEqual(["Escalate Rahul Verma", "Welcome Thoibi Haokip", "Summer Priya Sharma", "Assign Quorvex Sharma", "Pay Priya"].map(withoutRequest), ["Rahul Verma", "Thoibi Haokip", "Summer Priya Sharma", "Quorvex Sharma", "Pay Priya"]);
+  assert.deepEqual([...REQUESTS].filter(isKnownName), [], "none of these words is anybody's name");
+  const found = (t: string) => detectPersonNames(t).map((h) => h.match);
+  for (const verb of ["Remind", "Notify", "Invite", "Escalate", "Schedule", "Unfortunately", "Pay"]) assert.deepEqual(found(`${verb} Priya Sharma about the visit.`), ["Priya Sharma"], verb);
+  // names that are also words, and a first name no list has, stay whole
+  for (const name of ["Summer Priya Sharma", "Grace Priya Sharma", "Chase Priya Sharma", "Zorvan Priya Sharma"]) assert.deepEqual(found(`${name} called today.`), [name]);
+  assert.deepEqual(found("Assign Quorvex Sharma to it."), ["Quorvex Sharma"]); // a first name on no list
+  assert.deepEqual(found("Pay Sharma today."), ["Pay Sharma"]); // too short to be sure: all of it stays hidden
+});

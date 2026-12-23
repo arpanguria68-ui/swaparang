@@ -861,6 +861,72 @@ document.getElementById("runBtn").addEventListener("click", async () => {
   }
 });
 
+// ---------- "See what the AI sees" ----------
+/** The words that differ, as [before, after] runs in order; neighbours with only a space between join into one */
+function wordChanges(before, after) {
+  const split = (t) => t.split(/(\s+|[,;:!?()"“”]+|\.(?=\s|$))/).filter(Boolean);
+  const a = split(before);
+  const b = split(after);
+  // ponytail: a full table, fine for the 5,000 characters the server takes
+  const same = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--) same[i][j] = a[i] === b[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1]);
+  const runs = [];
+  const add = (was, now, changed) => {
+    const last = runs.at(-1);
+    if (last && last.changed === changed) {
+      last.was += was;
+      last.now += now;
+    } else runs.push({ was, now, changed });
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) add(a[i++], b[j++], false);
+    else if (j >= b.length || (i < a.length && same[i + 1][j] >= same[i][j + 1])) add(a[i++], "", true);
+    else add("", b[j++], true);
+  }
+  const out = [];
+  for (let k = 0; k < runs.length; k++) {
+    const prev = out.at(-1);
+    if (prev?.changed && !runs[k].changed && /^ +$/.test(runs[k].now) && runs[k + 1]?.changed) {
+      prev.was += runs[k].was + runs[k + 1].was;
+      prev.now += runs[k].now + runs[++k].now;
+    } else out.push({ ...runs[k] });
+  }
+  return out;
+}
+
+const pgText = document.getElementById("pgText");
+const pgResult = document.getElementById("pgResult");
+pgText.addEventListener("input", () => (pgResult.innerHTML = "")); // the answer below belonged to the old text
+document.getElementById("pgForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = pgText.value;
+  const say = (msg, bad) => (pgResult.innerHTML = `<p class="${bad ? "pg-bad" : "subtitle"}">${escapeHtml(msg)}</p>`);
+  if (!text.trim()) return say("Type or paste some text first.", true);
+  if (text.length > 5000) return say(`That's ${text.length.toLocaleString()} characters, and this box takes 5,000. Try a shorter piece.`, true);
+  const btn = document.getElementById("pgBtn");
+  btn.disabled = true;
+  say("Checking. This can take a few seconds.");
+  const res = await fetch("/api/rules/try", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => null);
+  const data = await res?.json().catch(() => null);
+  btn.disabled = false;
+  if (pgText.value !== text) return void (pgResult.innerHTML = "");
+  if (!res?.ok || !data) return say(data?.error || "That didn't work. Check your connection and try again.", true);
+  if (data.blocked) return say(data.rule ? `The AI sees nothing: the guardrail "${data.rule}" blocks this text.${data.message ? ` ${data.message}` : ""}` : `The AI sees nothing: "${data.word}" is on your stop list.`, true);
+  const runs = wordChanges(text, data.aiSees);
+  const swaps = [...new Map(runs.filter((r) => r.changed && r.was.trim()).map((r) => [`${r.was}\n${r.now}`, r])).values()];
+  pgResult.innerHTML =
+    `<h2>What the AI sees</h2><div class="pg-sees">${runs.map((r) => (r.changed && r.now ? `<mark>${escapeHtml(r.now)}</mark>` : escapeHtml(r.now))).join("")}</div>` +
+    (swaps.length
+      ? `<h3>What was changed</h3><ul class="pg-swaps">${swaps.map((r) => `<li><span>${escapeHtml(r.was.trim())}</span><span class="pg-to">${r.now.trim() ? escapeHtml(r.now.trim()) : "removed"}</span></li>`).join("")}</ul>
+         <p class="subtitle">When the AI answers, Swaparang puts the real values back.${data.redacted ? " Anything a guardrail removed doesn't come back." : ""}</p>`
+      : `<p class="subtitle">Nothing was hidden, so the AI would see this text as written.</p>`) +
+    (data.modelDown ? `<p class="pg-bad">The name check isn't answering right now, so some names may show here. Real messages are treated the same way.</p>` : "");
+});
+if (/^\/v[23]\/?$/.test(location.pathname)) document.getElementById("pgAdvanced").open = true; // links to a variant
+
 setActiveTab(activeVariant);
 loadSamples();
 refreshHealth();
@@ -976,7 +1042,7 @@ function renderEvalKpis(snapshot) {
       : "Numbers only. No real values or stand-ins are stored. Run a prompt to start.";
   }
   if (!last) {
-    host.innerHTML = `<div class="viz-empty">No runs yet. Run the active variant pipeline to populate these metrics.</div>`;
+    host.innerHTML = `<div class="viz-empty">No runs yet. In the Playground, open Advanced and ask the AI a question.</div>`;
     return;
   }
   const p = last.privacy;
@@ -1229,7 +1295,7 @@ function renderFidelityChart(sheet) {
   host.innerHTML = "";
   const cols = s && Array.isArray(s.perColumnStats) ? s.perColumnStats : [];
   if (cols.length === 0) {
-    host.innerHTML = `<div class="viz-empty">Press "Run the check" in the Playground to see this.</div>`;
+    host.innerHTML = `<div class="viz-empty">In the Playground, open Advanced and press "Run the check" to see this.</div>`;
     return;
   }
   const W = Math.max(260, host.clientWidth || 480);

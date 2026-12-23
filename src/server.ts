@@ -2250,9 +2250,20 @@ export function createApp(opts?: {
     }
     const scratch = new SwaparangState({ salt: crypto.randomBytes(16).toString("hex") });
     if (r?.hide.length) await textModelSeeder(hideDetector(r))([guarded.text], scratch);
+    // the name models too, as for real traffic (they read the saved words, so not for a draft of the boxes)
+    let modelDown = false;
+    if (!body.draft) {
+      const g = guestOf(res);
+      try {
+        modelDown = (await runFor(userOf(res).id, () => (g ? guestSeeder(g) : textModel)([guarded.text], scratch))).failed > 0;
+      } catch (e) {
+        res.status(503).json({ error: (e as Error).message });
+        return;
+      }
+    }
     const enc = await encodeText(guarded.text, scratch, { health: { keep: body.draft && !guestOf(res) && r?.health ? r.health === "keep" : undefined } });
     const redacted = guarded.findings.filter((f) => f.action === "redact").length;
-    res.json({ blocked: false, aiSees: enc.cloaked, hidden: scratch.vault.size(), redacted });
+    res.json({ blocked: false, aiSees: enc.cloaked, hidden: scratch.vault.size(), redacted, modelDown });
   });
 
   // Personal rules: any signed-in user, applied to their own requests only
