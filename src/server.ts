@@ -39,6 +39,7 @@ import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judg
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
 import { DatasetVersions } from "./datasets.js";
 import { fileReviewFromEnv, nameFinderFromEnv, type FileReview } from "./file-review.js";
+import { ImageDatasets } from "./image-datasets.js";
 import { DecisionModels } from "./model-test.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
@@ -229,13 +230,15 @@ export function createApp(opts?: {
   let findNames = nameFinderFromEnv(decisionModels.env());
   const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined, findNames: findNames && ((text) => findNames!(text)) });
   const datasets = new DatasetVersions(reviewQueue, vaultPath ? path.join(path.dirname(vaultPath), "datasets") : undefined);
+  const imageDatasets = new ImageDatasets(reviewQueue, vaultPath ? path.join(path.dirname(vaultPath), "datasets") : undefined, findNames && ((text) => findNames!(text)));
+  setInterval(() => imageDatasets.expire(), 3_600_000).unref(); // pictures go on time, also on a quiet server
   const judgeConfig = judgeConfigFromEnv(process.env);
   const capturing = capturesTraffic(process.env);
   if (capturing) console.log(`[swaparang] Review queue on: unsure words (P ${reviewQueue.band[0]} to ${reviewQueue.band[1]}) kept ${reviewQueue.ttlMs / 86_400_000} days${judgeConfig ? `, judge ${judgeConfig.model} (${judgeSeesClear(judgeConfig) ? "sees words" : "sees shapes only"})` : ""}`);
   const misreadOpts = capturing ? misreadOptionsFromEnv(process.env) : undefined;
   const ocrBase = opts?.ocr ?? ocrClientFromEnv(process.env);
   // repeat images (a chat resends earlier ones every turn) are read once; misread capture sees first reads only
-  const ocrCaptured = ocrBase && misreadOpts ? withMisreadCapture(ocrBase, reviewQueue, misreadOpts) : ocrBase;
+  const ocrCaptured = ocrBase && misreadOpts ? withMisreadCapture(ocrBase, reviewQueue, misreadOpts, (text) => documents(text)) : ocrBase;
   const ocrClient = ocrCaptured ? cachedOcr(ocrCaptured, { max: Number(process.env.OCR_CACHE_IMAGES) || undefined }) : undefined;
   if (ocrBase && misreadOpts) console.log("[swaparang] Review queue also keeps image lines the OCR may have misread (SWAPARANG_REVIEW_OCR=0 to stop)");
   const onDecision = capturing ? (traces: Parameters<typeof reviewQueue.fromDecision>[0], text: string, origin?: "image") => void reviewQueue.fromDecision(traces, text, { origin }) : undefined;
@@ -2467,6 +2470,33 @@ export function createApp(opts?: {
   });
   app.delete("/api/review/datasets/:n", requireAdmin, (req, res) => {
     if (!datasets.remove(Number(req.params.n))) return void res.status(404).json({ error: "No such version." });
+    res.json({ ok: true });
+  });
+
+  // the same for corrected image lines (src/image-datasets.ts)
+  app.get("/api/review/images", requireAdmin, (_req, res) => {
+    res.json(imageDatasets.state());
+  });
+  app.post("/api/review/images", requireAdmin, async (req, res) => {
+    try {
+      res.json({ version: await imageDatasets.make({ withPersonal: (req.body as { withPersonal?: unknown } | undefined)?.withPersonal === true, by: userOf(res).username }) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+  app.get("/api/review/images/:n.zip", requireAdmin, async (req, res) => {
+    try {
+      const zip = await imageDatasets.zip(Number(req.params.n));
+      if (!zip) return void res.status(404).json({ error: "No such version, or its pictures were deleted." });
+      res.setHeader("content-type", "application/zip");
+      res.setHeader("content-disposition", `attachment; filename="swaparang-images-v${Number(req.params.n)}.zip"`);
+      res.send(zip);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+  app.delete("/api/review/images/:n", requireAdmin, (req, res) => {
+    if (!imageDatasets.remove(Number(req.params.n))) return void res.status(404).json({ error: "No such version." });
     res.json({ ok: true });
   });
 

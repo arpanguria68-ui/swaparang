@@ -42,7 +42,9 @@
 
   function ocrRow(i) {
     const o = i.ocr || {};
-    const fixed = i.fix
+    const fixed = !o.checked
+      ? `<div class="cell-sub">Not used: kept before ID cards were checked for. Best removed.</div>`
+      : i.fix
       ? `<div class="review-label"><span class="pill ok">${i.fix.text === i.span ? "read right" : "corrected"}</span> <span class="cell-main">${escapeHtml(i.fix.text)}</span> <button class="btn small" data-clear="${i.id}">Undo</button></div>`
       : `<div class="review-fix"><input data-fixtext="${i.id}" value="${escapeHtml(o.alt && o.alt.length > i.span.length ? o.alt : i.span)}" aria-label="What the line says" />
          <button class="btn small primary" data-fix="${i.id}">Save</button>
@@ -96,7 +98,7 @@
   let saving = Promise.resolve();
 
   async function openOne() {
-    const items = (await send("GET", "/api/review")).items.filter((i) => (i.source === "ocr" ? !i.fix : !i.label));
+    const items = (await send("GET", "/api/review")).items.filter((i) => (i.source === "ocr" ? !i.fix && i.ocr?.checked : !i.label));
     const times = new Map();
     for (const i of items) times.set(i.span, (times.get(i.span) || 0) + 1);
     // words before image lines (only words count towards the 200), what people reported first, then words that come up most
@@ -251,11 +253,8 @@
     const jb = $("reviewJudgeBtn");
     jb.disabled = !data.judge || c.open === 0;
     jb.title = data.judge ? "" : "Set SWAPARANG_REVIEW_JUDGE_URL and SWAPARANG_REVIEW_JUDGE_MODEL on the server";
-    // an export with nothing answered would download an empty file
-    const ocr = $("reviewExportOcrBtn");
-    ocr.dataset.title ??= ocr.title;
-    link(ocr, c.imagesFixed ? "/api/review/export-ocr.jsonl" : "", "Save the text of an image line first", ocr.dataset.title);
     loadTraining();
+    void loadImages();
     if (!data.items.length) {
       host.innerHTML = `<div class="viz-empty">Nothing here yet. Unsure words show up as people use the gateway; you can also report a miss below.</div>`;
       return;
@@ -301,6 +300,30 @@
     void loadModels();
     link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}&fill=${fill}` : "", "Answer a word first");
     link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}&fill=${fill}` : "", "Not enough words yet to keep some aside");
+  }
+
+  async function loadImages() {
+    const res = await fetch("/api/review/images").catch(() => null);
+    if (!res?.ok) return;
+    const s = await res.json();
+    $("imageState").textContent = `${s.corrected} corrected, ${s.waiting} waiting`;
+    $("imageDays").textContent = s.days;
+    $("imageNote").textContent = s.unchecked ? `${s.unchecked} older image line${s.unchecked === 1 ? " was" : "s were"} kept before ID cards were checked for, so never used. Remove ${s.unchecked === 1 ? "it" : "them"} in the table below.` : "";
+    const b = $("imageMakeBtn");
+    b.textContent = `Save as version ${s.next}`;
+    b.disabled = !s.corrected;
+    b.title = s.corrected ? "" : "Correct an image line first";
+    $("imageList").innerHTML = s.versions.length
+      ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Version</th><th>Lines</th><th>Left out</th><th>Read right today</th><th>Pictures</th><th></th></tr></thead><tbody>${s.versions
+          .map(
+            (v) => `<tr><td class="cell-main">${v.version}<div class="guard-model-note">${escapeHtml(new Date(v.madeAt).toLocaleDateString())}</div></td>
+              <td>${v.lines}<div class="guard-model-note">${v.train} to train on, ${v.check} to check with</div></td>
+              <td>${v.leftOut.personal + v.leftOut.repeated}<div class="guard-model-note">${v.withPersonal ? "Personal data included" : `${v.leftOut.personal} with personal data`}${v.leftOut.repeated ? `, ${v.leftOut.repeated} repeated` : ""}</div></td>
+              <td>${v.readRight} of ${v.lines}</td><td>${v.gone ? "Deleted" : `Until ${escapeHtml(new Date(v.until).toLocaleDateString())}`}</td>
+              <td><div class="btn-row">${v.gone ? "" : `<a class="btn small" href="/api/review/images/${v.version}.zip" download aria-label="Download image version ${v.version}">Download</a>`}<button class="btn small" type="button" data-images="${v.version}" aria-label="Delete image version ${v.version}">Delete</button></div></td></tr>`
+          )
+          .join("")}</tbody></table></div>`
+      : "";
   }
 
   let modelTimer;
@@ -415,6 +438,27 @@
 
   $("trainingJudged")?.addEventListener("change", loadTraining);
   $("trainingFill")?.addEventListener("change", loadTraining);
+  $("imageMakeBtn")?.addEventListener("click", async (e) => {
+    const withPersonal = $("imagePersonal").checked;
+    if (withPersonal && !window.confirm("Save real pictures of names, numbers and other personal data? Anyone with the downloaded file can read them.")) return;
+    e.target.disabled = true;
+    try {
+      await send("POST", "/api/review/images", { withPersonal });
+    } catch (err) {
+      window.alert(err.message);
+    }
+    loadImages();
+  });
+  $("imageList")?.addEventListener("click", async (e) => {
+    const n = e.target.closest("[data-images]")?.dataset.images;
+    if (!n || !window.confirm(`Delete image version ${n}? This can't be undone, and its number is not used again.`)) return;
+    try {
+      await send("DELETE", `/api/review/images/${n}`);
+    } catch (err) {
+      window.alert(err.message);
+    }
+    loadImages();
+  });
   $("modelBox")?.addEventListener("toggle", (e) => e.target.open && loadModels());
   $("modelStopBtn")?.addEventListener("click", () => modelAct("stop"));
   $("modelBackBtn")?.addEventListener("click", () => window.confirm("Go back to the model used before? It checks every message from now on.") && modelAct("back"));

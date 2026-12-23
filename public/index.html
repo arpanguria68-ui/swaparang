@@ -936,7 +936,6 @@
               <button id="reviewOneBtn" class="btn small primary" type="button" disabled>Answer one by one</button>
               <button id="reviewRefreshBtn" class="btn small">Refresh</button>
               <button id="reviewJudgeBtn" class="btn small">Ask judge model (10)</button>
-              <a id="reviewExportOcrBtn" class="btn small" href="/api/review/export-ocr.jsonl" download title="Line images with their true text, for fine-tuning the OCR reader. Holds real image text: keep it on the training machine.">Export image lines</a>
             </div>
           </div>
           <div class="eval-kpis" id="reviewKpis" aria-live="polite"></div>
@@ -955,6 +954,14 @@
               <button id="trainingClearBtn" class="btn small" type="button" hidden>Delete older examples</button>
             </div>
             <div id="datasetList" aria-live="polite"></div>
+          </details>
+          <details class="guard-add" id="imageBox">
+            <summary>Training data from images: <span id="imageState">checking…</span></summary>
+            <p class="subtitle">Image lines you corrected, for training the image reader. These are real pictures: nothing is kept from ID cards, and a saved version's pictures are deleted after <span id="imageDays">30</span> days. Look through them before they leave this server.</p>
+            <div id="imageNote" class="guard-model-note"></div>
+            <label class="traffic-auto"><input type="checkbox" id="imagePersonal" /> Include lines with names, numbers or other personal data</label>
+            <div class="btn-row"><button id="imageMakeBtn" class="btn small primary" type="button" disabled>Save as version 1</button></div>
+            <div id="imageList" aria-live="polite"></div>
           </details>
           <details class="guard-add" id="modelBox">
             <summary>Test a new model: <span id="modelState">checking…</span></summary>
