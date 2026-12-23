@@ -122,17 +122,29 @@
     const admin = u?.role === "admin";
     const [requests, review] = admin ? await Promise.all([getJson("/api/access-requests"), getJson("/api/review?status=open")]) : [null, null];
     const items = [];
-    const add = (level, title, sub, href, action) => items.push({ level, title, sub, href, action });
+    const add = (level, title, sub, href, action, opens) => items.push({ level, title, sub, href, action, opens });
     if (admin && u.id !== "local" && u.via !== "sso" && !u.twoStep)
-      add("critical", "Your admin account has one sign-in step", "Anyone with the password can get in.", "#account", "Turn on second step");
+      add("critical", "Your admin account has one sign-in step", "Anyone with the password can get in.", "#account", "Turn on second step", "twoStepBox");
     if (requests?.requests?.length) add("warning", `${n(requests.requests.length)} waiting for access`, "People who asked to try it.", "#account", "See them");
     if (review?.counts?.open) add("warning", `${n(review.counts.open)} ${review.counts.open === 1 ? "word" : "words"} the detector was unsure about`, "Decide: hide or leave.", "#review", "Review");
     if (d.range.blocked) add("warning", `${n(d.range.blocked)} ${d.range.blocked === 1 ? "request was" : "requests were"} blocked`, `By your rules, last ${d.daily.length} days.`, "#traffic", "See them");
     $("ovNeedsCard").hidden = !items.length;
     $("ovNeeds").innerHTML = items
-      .map((i, k) => `<div class="ov-need"><i style="background:var(--status-${i.level})"></i><div><b>${escapeHtml(i.title)}</b><div class="cell-sub">${escapeHtml(i.sub)}</div></div><a class="btn small${k ? "" : " primary"}" href="${i.href}">${escapeHtml(i.action)}</a></div>`)
+      .map((i, k) => `<div class="ov-need"><i style="background:var(--status-${i.level})"></i><div><b>${escapeHtml(i.title)}</b><div class="cell-sub">${escapeHtml(i.sub)}</div></div><a class="btn small${k ? "" : " primary"}" href="${i.href}"${i.opens ? ` data-opens="${i.opens}"` : ""}>${escapeHtml(i.action)}</a></div>`)
       .join("");
   }
+
+  // a warning about a folded section unfolds it, once its page is showing
+  $("ovNeeds")?.addEventListener("click", (e) => {
+    const id = e.target.closest("[data-opens]")?.dataset.opens;
+    if (!id) return;
+    setTimeout(() => {
+      const box = $(id);
+      box.open = true;
+      box.scrollIntoView({ block: "center" });
+      box.querySelector("input")?.focus({ preventScroll: true });
+    }, 300);
+  });
 
   // ---------- latest activity: gateway and MCP together ----------
   const RESULT = { ok: ["good", "Protected"], blocked: ["warning", "Blocked"], denied: ["warning", "Blocked"], guardrail_blocked: ["warning", "Blocked"], error: ["critical", "Failed"], refused: ["critical", "Bad key"] };
