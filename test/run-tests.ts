@@ -11107,3 +11107,49 @@ test("220. a stand-in number comes back however the AI writes it: spaces, hyphen
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("224. Passwords, one-time codes and PINs in ordinary sentences are taken out; talk about them is not", async () => {
+  const { DEFAULT_RULES, evaluateText } = await import("../src/guardrails.js");
+  const { detectRegexHits } = await import("../src/regex.js");
+  const read = (t: string) => evaluateText(t, "query", DEFAULT_RULES.filter((r) => r.id === "builtin-secrets")).text;
+  const abc = "aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zC".repeat(2);
+  for (const [text, value] of [
+    ["my OTP 839155 hai, jaldi", "839155"], ["839 155 is your verification code", "839 155"], ["login code 839155, valid for ten minutes", "839155"], ["ATM pin is 8391 for the joint card", "8391"],
+    ["the root pw? Lamp$post", "Lamp$post"], ["try pwd lamp883, if not then reset it", "lamp883"], ["I changed the admin login, it's now Lamp#Post8", "Lamp#Post8"], ["log in as priya with LampPost_09", "LampPost_09"],
+    ["Credentials for staging - ops / lampPost7", "lampPost7"], ['login failed user=ravi pass="lamp55Post!q"', "lamp55Post!q"], ["मेरा पासवर्ड दीपक2024 है", "दीपक2024"],
+    ["The passphrase for the vault is: correct lamp post staple", "correct lamp post staple"], ["seed phrase: " + "lamp ".repeat(12).trim(), "lamp lamp"],
+    ["Use nvapi-" + abc + " for it", abc], ["Razorpay id rzp_live_" + abc.slice(0, 14), abc.slice(0, 14)], ["bot 839155204:AA" + abc.slice(0, 33), abc.slice(0, 33)]
+  ]) assert.ok(!read(text).includes(value) && read(text).includes("[REDACTED:secret]"), `${text} -> ${read(text)}`);
+  for (const text of [
+    "PIN code 560001, Bengaluru", "PIN: 411014 Pune", "The OTP was sent to 98450 11223", "OTP is valid for 10 minutes", "In 2024 is your OTP rollout planned?", "Your order code is 48210", "UPI ref 628190447215",
+    "pass=true fail=0", "pass: 412 of 420", "Log in as admin with 2-factor turned on", "forgot pwd? use the link", "The pwd command prints the folder", "The login page moved, it is now under /v1/signin",
+    "Credentials for Q3-2026 / FY27 audits are ready", "पासवर्ड कम से कम 8 अक्षर का होना चाहिए", "The seed phrase is never shown twice, so write the words down", "Password? Ask the front desk."
+  ]) assert.equal(read(text), text);
+  for (const t of ["pw ", "otp is ", "passphrase is ", "seed phrase ", "ab cd ", "login as aa ", "atm card pin ", "पासवर्ड है ", "123456 is my ", "credentials for a "]) {
+    const t0 = performance.now();
+    detectRegexHits(t.repeat(12_000));
+    assert.ok(performance.now() - t0 < 1500, `slow on ${t}`);
+  }
+});
+
+test("225. The model check asks for no thinking, and stops asking a server that refuses it", async () => {
+  const { classifyInjectionWithLmStudio } = await import("../src/guard-model.js");
+  const real = globalThis.fetch;
+  const asked: unknown[] = [];
+  let refuses = false;
+  globalThis.fetch = (async (_u: unknown, o: { body: string }) => {
+    const effort = JSON.parse(o.body).reasoning_effort;
+    asked.push(effort);
+    if (refuses && effort) return new Response("unknown field", { status: 400 });
+    return Response.json({ choices: [{ message: { content: '{"probability":0.9,"technique":"override"}' } }] });
+  }) as unknown as typeof fetch;
+  try {
+    assert.equal((await classifyInjectionWithLmStudio("one", { model: "t225" })).score, 0.9);
+    refuses = true;
+    assert.equal((await classifyInjectionWithLmStudio("two", { model: "t225" })).score, 0.9);
+    await classifyInjectionWithLmStudio("three", { model: "t225" });
+    assert.deepEqual(asked, ["none", "none", undefined, undefined]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
