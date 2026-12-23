@@ -121,7 +121,7 @@ const MIXED = String.raw`(?=[^\s"',;]*[A-Za-z])(?=[^\s"',;]*[\d!#$%^&*?+=~])[^\s
 export const SECRET_PATTERNS: PatternSpec[] = [
   { concept: "Secret", baseConfidence: 0.995, regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----[\s\S]{16,}?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----/g },
   { concept: "Secret", baseConfidence: 0.98, regex: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g }, // JWT
-  { concept: "Secret", baseConfidence: 0.99, regex: /\b(?:github_pat_[A-Za-z0-9_]{22,}|gh[ousr]_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|GOCSPX-[A-Za-z0-9_-]{20,}|xapp-[A-Za-z0-9-]{20,})\b/g },
+  { concept: "Secret", baseConfidence: 0.99, regex: /\b(?:github_pat_[A-Za-z0-9_]{22,}|gh[ousr]_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|GOCSPX-[A-Za-z0-9_-]{20,}|xapp-[A-Za-z0-9-]{20,}|nvapi-[A-Za-z0-9_-]{20,}|rzp_(?:live|test)_[A-Za-z0-9]{10,}|gsk_[A-Za-z0-9]{40,}|shpat_[a-f0-9]{32}|\d{8,10}:AA[A-Za-z0-9_-]{33})(?![A-Za-z0-9_-])/g },
   { concept: "Secret", baseConfidence: 0.99, regex: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/]{20,}/g },
   // Only the credential part of these is sensitive
   { concept: "Secret", baseConfidence: 0.99, group: 1, regex: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver):\/\/[^\s:@\/]+:([^\s@\/]{3,})@/dg },
@@ -134,8 +134,23 @@ export const SECRET_PATTERNS: PatternSpec[] = [
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`\\b(?:password|passphrase|passcode|passwd|wi-?fi key|network key)(?![\\w-])(?:[ \\t]{1,3}for[ \\t]{1,3}(?:[\\w.-]+[ \\t]{1,3}){1,4}?(?=is\\b))?[ \\t]{0,3}(?:(?:is|was|to|now|has|been|set|changed|reset)[ \\t]{1,3}){0,5}[:=–-]?[ \\t]{0,3}["'\`]?(${MIXED})`, "dgi") },
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /\b(?:password|passphrase|passcode)[ \t]{1,3}(?:is|was|to)[ \t:]+["'`]([^"'`\r\n]{4,80})["'`]/dgi },
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /\bpasscode[ \t]{1,3}(?:is|:)[ \t]{0,3}([^\s"',;]+-[^\s"',;]*[^\s"',;.])/dgi },
+  // user=ravi pass="...": a bare "pass" only in quotes, so "pass=true" is left alone
+  { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /(?<![\w.-])pass[ \t]{0,3}[:=][ \t]{0,3}["']([^"'\r\n]{4,80})["']/dgi },
+  // "try pwd mango123", "the root pw? ...", "changed the admin login, it's now ...", "log in as priya with ..."
+  { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`(?<![\\w-])pwd?(?![\\w-])[ \\t]{0,3}(?:(?:is|was|now)[ \\t]{1,3}){0,2}[?:=–-]?[ \\t]{0,3}["'\`]?(${MIXED})`, "dgi") },
+  { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`\\b(?:login|password|passcode|passphrase|pwd?)\\b[^\\r\\n.:]{0,40}?\\b(?:it['’]?s|it is|is)[ \\t]{1,3}now[ \\t:]{1,3}["'\`]?(${MIXED})`, "dgi") },
+  { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`\\b(?:log|sign)[ -]?in[ \\t]{1,3}as[ \\t]{1,3}[\\w.@+-]{2,40}[ \\t]{1,3}(?:with|using)[ \\t]{1,3}(?!\\d-|\\dfa\\b)["'\`]?(${MIXED})`, "dgi") },
+  // Hindi, where the value may be in Devanagari too
+  { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /(?<!\p{L})पासवर्ड[ \t]{0,3}(?:(?:अब|है)[ \t]{1,3}){0,2}[:=–-]?[ \t]{0,3}((?=[^\s"',;]*[\p{L}])(?=[^\s"',;]*[\d!#$%^&*?+=~@_])[^\s"',;<>।]{5,})/dgu },
+  // a one-time code or a card PIN, before or after its name. "PIN code 560001" is a place
+  { concept: "Secret", baseConfidence: 0.955, group: 1, regex: /(?<![\p{L}\d])(?:otp|ओटीपी|one[- ]time (?:code|password|passcode|pin)|(?:verification|login|sign-in|security|authentication|2fa) code)(?![\p{L}\d])[ \t]{0,3}(?:(?:is|was|hai|है|no\.?|number|code)[ \t]{0,3}){0,2}[:=#–-]?[ \t]{0,3}(\d{4,8}|\d{3}[ -]\d{3})(?!\d|[.,-]\d)/dgiu },
+  { concept: "Secret", baseConfidence: 0.955, group: 1, regex: /(?<![\d.,-]|\bin )(\d{4,8}|\d{3}[ -]\d{3})[ \t]{1,3}(?:is|hai)[ \t]{1,3}(?:(?:your|the|my|aapka|mera)[ \t]{1,3})?(?:[\w-]{1,20}[ \t]{1,3}){0,2}?(?:otp|one[- ]time (?:code|password|passcode|pin)|(?:verification|login|sign-in|security|authentication|2fa) code)\b/dgi },
+  { concept: "Secret", baseConfidence: 0.955, group: 1, regex: /\b(?:atm|upi|card|debit|credit|mpin|m-pin|locker|sim)(?:[ \t]{1,3}card)?(?:[ \t]{1,3}pin)?(?<=pin)(?![ -]?code)[ \t]{0,3}(?:(?:is|was|hai|no\.?|number)[ \t]{0,3}){0,2}[:=#–-]?[ \t]{0,3}(\d{4,6})(?!\d|[.,-]\d)/dgi },
+  // several plain words: only where the text says that is what they are
+  { concept: "Secret", baseConfidence: 0.955, group: 1, regex: /\bpassphrase\b[^\r\n:.]{0,40}\bis[ \t]{0,3}:[ \t]{0,3}((?:[a-z]{2,12}[ -]){2,6}[a-z]{2,12})(?=[ \t]{0,3}(?:[.!\r\n]|$))/dgi },
+  { concept: "Secret", baseConfidence: 0.965, group: 1, regex: /\b(?:seed|recovery|backup|mnemonic)[ \t]{1,3}(?:phrase|words)\b[^\r\n:]{0,30}[: \t][ \t]{0,3}((?:[a-z]{3,8}[ \t]{1,3}){11,23}[a-z]{3,8})\b/dg },
   // "login: priya / Quiet#River9", "credentials admin:Quiet#River9", curl -u admin:..., sshpass -p ...
-  { concept: "Secret", baseConfidence: 0.955, group: 1, regex: /\b(?:login|log in|credentials?|creds|sign[- ]?in|user(?:name)?)\b[ \t:=-]{1,3}(?:(?:is|are|with|as)[ \t]{1,3})?[\w.@+-]{2,40}[ \t]{0,3}[/|:][ \t]{0,3}((?=[^\s"',;]*[A-Za-z])(?=[^\s"',;]*\d)(?=[^\s"',;]*[A-Z!#$%^&*?])[^\s"',;/]{5,}[^\s"',;./)])/dgi },
+  { concept: "Secret", baseConfidence: 0.955, group: 1, regex: /\b(?:login|log in|credentials?|creds|sign[- ]?in|user(?:name)?)\b(?:[ \t]{1,3}(?:for|to)[ \t]{1,3}[\w.-]{2,30}(?:[ \t]{1,3}[\w.-]{2,30}){0,2}(?=[ \t]{0,3}[:–-]))?[ \t:=–-]{1,3}(?:(?:is|are|with|as)[ \t]{1,3})?[\w.@+-]{2,40}[ \t]{0,3}[/|:][ \t]{0,3}((?=[^\s"',;]*[A-Za-z])(?=[^\s"',;]*\d)(?=[^\s"',;]*[A-Z!#$%^&*?])[^\s"',;/]{5,}[^\s"',;./)])/dgi },
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /\bcurl\b[^\r\n]{0,200}?[ \t](?:-u|--user)[ \t=]+["']?[\w.@-]{1,60}:([^\s"']{4,})/dgi },
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\r\n]{0,200}?[ \t]-p["']?([^\s"']{4,})/dgi },
   // a form or an e-mail with the value on the next line

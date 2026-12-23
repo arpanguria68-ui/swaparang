@@ -90,7 +90,7 @@ services:
       # Bundled models: the gateway's default connection, the injection guard, the column classifier, embeddings
       - LMSTUDIO_BASE_URL=http://ollama:11434/v1
       - LMSTUDIO_API_KEY=ollama
-      - LMSTUDIO_GUARD_MODEL=${GUARD_MODEL:-qwen2.5:1.5b}
+      - LMSTUDIO_GUARD_MODEL=${GUARD_MODEL:-gemma4:e2b-it-qat}
       - LMSTUDIO_GUARD_TIMEOUT_MS=${GUARD_TIMEOUT_MS:-20000}
       # the Playground starts on this model when the bundled models are reachable (falls back to the first chat model)
       - SWAPARANG_PLAYGROUND_MODEL=${PLAYGROUND_MODEL:-llama3.2:3b}
@@ -230,7 +230,7 @@ services:
     restart: "no"
     environment:
       - OLLAMA_HOST=http://ollama:11434
-      - OLLAMA_MODELS_TO_PULL=${CHAT_MODEL:-llama3.2:3b} ${GUARD_MODEL:-qwen2.5:1.5b} ${EMBED_MODEL:-nomic-embed-text} ${DECISION_MODEL:-} ${EXTRA_MODELS:-}
+      - OLLAMA_MODELS_TO_PULL=${CHAT_MODEL:-llama3.2:3b} ${GUARD_MODEL:-gemma4:e2b-it-qat} ${EMBED_MODEL:-nomic-embed-text} ${DECISION_MODEL:-} ${EXTRA_MODELS:-}
       - DECISION_MODEL=${DECISION_MODEL:-}
       - DECISION_URL=${DECISION_URL:-}
     entrypoint: ["/bin/sh", "-c"]
