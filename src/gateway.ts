@@ -35,6 +35,7 @@ import { isWord, wordText } from "./word.js";
 import { addFile, addText, emptyMix } from "./content-profile.js";
 import type { OwnerGate } from "./owner-gate.js";
 import { runFor } from "./fair-turn.js";
+import type { FileReview } from "./file-review.js";
 
 /** Where a connection's requests go, and the headers that carry its real key */
 export function upstreamOf(store: GatewayStore, conn: Connection): { base: string; headers: Record<string, string> } {
@@ -91,6 +92,8 @@ export interface GatewayDeps {
   ocr?: OcrClient;
   /** what kind of document each image is, and the policy for it (documents.ts) */
   documents?: DocumentGate;
+  /** the text of an attached PDF or Word file, for the review queue (file-review.ts) */
+  onFileText?: FileReview;
 }
 
 /** An inline image in the request, to be read and painted over */
@@ -185,7 +188,7 @@ function decodeDataUrl(data: string): Buffer {
 }
 
 /** Walk the messages: text slots in place, file parts expanded, images refused unless allowed */
-async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: OcrClient; documents?: DocumentGate }): Promise<{ slots: Slot[]; files: AttachedTable[]; images: ImageSlot[]; fileNames: string[]; visuals: boolean }> {
+async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: OcrClient; documents?: DocumentGate; onFileText?: FileReview }): Promise<{ slots: Slot[]; files: AttachedTable[]; images: ImageSlot[]; fileNames: string[]; visuals: boolean }> {
   let visuals = false;
   const slots: Slot[] = [];
   const fileNames: string[] = [];
@@ -223,6 +226,7 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
               throw e instanceof PdfError ? new GatewayError(e.status, e.message, "invalid_request_error", e.code) : e;
             });
             if (i === lastUser && pdf.visuals) visuals = true;
+            deps.onFileText?.(pdf.text, word ? "word" : "pdf");
             const holder: ContentPart = { type: "text", text: pdf.text };
             m.content[p] = holder;
             slots.push({ role, scope: "data", get: () => String(holder.text ?? ""), set: (v) => (holder.text = v) });
@@ -924,6 +928,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     textModel: deps.textModel,
     ocr: deps.ocr,
     documents: deps.documents,
+    onFileText: deps.onFileText,
     ownerGate: deps.ownerGate,
     systemNote,
     makeError: (status, message, type, code) => new GatewayError(status, message, type, code),

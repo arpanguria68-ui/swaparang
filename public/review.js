@@ -53,13 +53,19 @@
       <td><span class="cell-sub">—</span></td><td>${fixed}</td><td><button class="btn small" data-del="${i.id}" title="Remove from the queue">✕</button></td></tr>`;
   }
 
+  const ORIGIN = { pdf: "PDF", word: "Word file", image: "image" };
   function modelCell(i) {
+    const tags = [ORIGIN[i.origin], i.sampled && "spot check"].filter(Boolean).map((t) => ` <span class="pill muted">${t}</span>`).join("");
+    return tags ? modelAnswer(i) + tags : modelAnswer(i);
+  }
+
+  function modelAnswer(i) {
     if (i.source === "report") {
       const exp = i.expected ? (i.expected.personal ? `should hide (${escapeHtml(i.expected.kind || "?")})` : "should keep") : "reported";
       return `<span class="pill warn">report</span><div class="cell-sub">${exp}${i.reportedBy ? ` · ${escapeHtml(i.reportedBy)}` : ""}</div>`;
     }
     if (i.method === "error") return `<span class="pill warn">no answer</span><div class="cell-sub">hidden anyway</div>`;
-    return `<div class="cell-main">${(i.pPersonal ?? 0).toFixed(3)}</div><div class="cell-sub">${i.modelLabel ? `hid as ${escapeHtml(i.modelLabel)}` : "kept"}</div>`;
+    return `<div class="cell-main">${(i.pPersonal ?? 0).toFixed(3)}</div><div class="cell-sub">${i.source === "decision" && (i.origin === "pdf" || i.origin === "word") ? `not hidden${i.modelLabel ? `, looks like ${escapeHtml(i.modelLabel)}` : ""}` : i.modelLabel ? `hid as ${escapeHtml(i.modelLabel)}` : "kept"}</div>`;
   }
 
   function judgeCell(i) {
@@ -92,7 +98,7 @@
     const c = data.counts;
     sub.textContent = !data.capturing
       ? `Misses people reported. Kept ${data.ttlDays} days; remembered words stay until you undo them. To collect unsure words from traffic too, set SWAPARANG_REVIEW_CAPTURE=1 on the server.`
-      : `Words the decision model scored between ${data.band[0]} and ${data.band[1]}, or could not answer. Kept ${data.ttlDays} days; remembered words stay until you undo them.`;
+      : `Words the decision model scored between ${data.band[0]} and ${data.band[1]}, or could not answer, and a few spot checks where it was sure. Kept ${data.ttlDays} days; remembered words stay until you undo them.`;
     const tiles = [
       ["Open", c.open, "Waiting for an answer"],
       ["Remembered", c.remembered, "Hidden in every message and file"],
@@ -143,6 +149,7 @@
     const lines = [
       `${s.words} words: ${s.personal} personal, ${s.notPersonal} not personal${s.judgeOnly ? ` (${s.judgeOnly} answered only by the judge model)` : ""}.`,
       `${s.train} rows in the training file, ${s.val} in the check file.`,
+      s.words ? `From: ${[["text", "messages"], ["pdf", "PDFs"], ["word", "Word files"], ["image", "images"]].map(([k, t]) => `${t} ${s.origins[k]}`).join(", ")}.` : "",
       s.older ? `${s.older} kept from sentences that have already expired.` : "",
       s.ready ? "Enough to try a fine-tune." : `Worth training from about ${s.need.words} words, with at least ${s.need.each} of each answer.`,
       s.heldBack.length ? `Left out, a real name was still in the text: ${list(s.heldBack)}.` : "",
@@ -231,6 +238,18 @@
     }
   });
 
+  // "Report a miss" on other pages: opens the form, with the text at hand already in it
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-report]");
+    if (!a) return;
+    const text = $("reviewReportText");
+    if (a.dataset.report) text.value = $(a.dataset.report).value;
+    setTimeout(() => {
+      (text.value ? $("reviewReportSpan") : text).focus();
+      $("reviewReportForm").scrollIntoView({ block: "center" });
+    }, 100); // once the page has changed
+  });
+
   $("reviewReportForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const msg = $("reviewReportMsg");
@@ -240,6 +259,7 @@
         text: $("reviewReportText").value,
         span: $("reviewReportSpan").value,
         personal: kind !== "NONE",
+        origin: $("reviewReportOrigin").value,
         ...(kind !== "NONE" ? { kind } : {})
       });
       msg.textContent = !admin ? "Sent. Your admin sees it in the review queue." : kind === "NONE" ? "Added to the queue." : "Added to the queue. Press Personal next to it and Swaparang will hide it from now on.";

@@ -11,6 +11,8 @@
  * Privacy:
  *  - nothing is taken from traffic unless SWAPARANG_REVIEW_CAPTURE=1; without it the queue holds only
  *    what people report themselves
+ *  - a few answers the model was sure about are taken too (SWAPARANG_REVIEW_SAMPLE, at most a handful a day):
+ *    a model that is wrong and sure of it would otherwise never be noticed
  *  - a remembered word outlives the limit below, but the text around it is dropped then
  *  - the file is encrypted (AES-256-GCM, key SWAPARANG_REVIEW_SECRET or a key file next to it); items
  *    older than SWAPARANG_REVIEW_TTL_DAYS (default 30) are dropped; at most SWAPARANG_REVIEW_MAX items
@@ -57,12 +59,20 @@ export interface ReviewLabel {
   note?: string;
 }
 
+/** Where the text was: typed in a message, or read from a file */
+export type ItemOrigin = "text" | "pdf" | "word" | "image";
+const ORIGINS: ItemOrigin[] = ["text", "pdf", "word", "image"];
+
 export interface ReviewItem {
   id: string;
   at: string;
   /** decision: unsure or failed in traffic; report: someone said it was missed or wrongly hidden;
    *  ocr: an image line the OCR may have misread (span is what it read) */
   source: "decision" | "report" | "ocr";
+  /** where it was found (none = a message) */
+  origin?: ItemOrigin;
+  /** a spot check: the model was sure */
+  sampled?: boolean;
   span: string;
   /** the text around the word, as it was (real values) */
   context: string;
@@ -126,7 +136,13 @@ export interface ReviewQueueOptions {
   band?: [number, number];
   /** characters of text kept each side of the word (default 160, as the decision model sees it) */
   radius?: number;
+  /** share of the model's sure answers kept as spot checks, 0 to 1 (default none), and how many a day at most */
+  sample?: number;
+  samplePerDay?: number;
 }
+
+/** Reports one person may have waiting: they must not push everything else out of the queue */
+export const MAX_OPEN_REPORTS = 100;
 
 const isKind = (k: unknown): k is ReviewKind => typeof k === "string" && (KINDS as string[]).includes(k);
 
@@ -257,23 +273,32 @@ export class ReviewQueue {
   }
 
   /** from the decision model's answers on one text: keep the unsure ones and the ones it failed on */
-  fromDecision(traces: DecisionTrace[], text: string): number {
+  fromDecision(traces: DecisionTrace[], text: string, how: { origin?: ItemOrigin; /** words the rules left in the text: a sure "personal" is a miss */ missed?: boolean } = {}): number {
     let n = 0;
     const [lo, hi] = this.band;
     for (const t of traces) {
-      if (t.method === "hint") continue;
-      if (t.method !== "error" && (t.pPersonal < lo || t.pPersonal > hi)) continue;
+      if (t.method === "hint" || (how.missed && t.method === "error")) continue;
+      const sure = t.method !== "error" && (t.pPersonal < lo || (t.pPersonal > hi && !how.missed));
+      if (sure && !this.spotCheck()) continue;
       const added = this.add({
         source: "decision",
         span: t.span,
         context: excerpt(text, t.span, this.radius),
         pPersonal: t.method === "error" ? undefined : round(t.pPersonal),
         modelLabel: t.label || undefined,
-        method: t.method
+        method: t.method,
+        ...(how.origin && how.origin !== "text" ? { origin: how.origin } : {}),
+        ...(sure ? { sampled: true } : {})
       });
       if (added) n++;
     }
     return n;
+  }
+
+  private spotCheck(): boolean {
+    if (!this.opts.sample || Math.random() >= this.opts.sample) return false;
+    const today = new Date().toISOString().slice(0, 10);
+    return this.items.filter((i) => i.sampled && i.at.startsWith(today)).length < (this.opts.samplePerDay ?? 5);
   }
 
   /** an image line the OCR may have misread (see src/ocr-review.ts) */
@@ -300,7 +325,7 @@ export class ReviewQueue {
   }
 
   /** a word someone says was missed (should be hidden) or hidden wrongly */
-  report(input: { text: string; span: string; personal?: boolean; kind?: string; by?: string }): ReviewItem {
+  report(input: { text: string; span: string; personal?: boolean; kind?: string; by?: string; origin?: string }): ReviewItem {
     const text = String(input.text ?? "");
     const span = String(input.span ?? "").trim();
     if (!span || !text.includes(span)) throw new Error("The word must appear in the text.");
@@ -312,7 +337,9 @@ export class ReviewQueue {
       this.changed();
       return existing;
     }
-    return this.add({ source: "report", span, context, expected, reportedBy: input.by })!;
+    if (input.by && this.items.filter((i) => i.source === "report" && i.reportedBy === input.by && statusOf(i) === "open").length >= MAX_OPEN_REPORTS) throw new Error(`${MAX_OPEN_REPORTS} of your reports are still waiting for an answer. Please try again once your admin has gone through them.`);
+    const origin = ORIGINS.find((o) => o === input.origin && o !== "text");
+    return this.add({ source: "report", span, context, expected, reportedBy: input.by, ...(origin ? { origin } : {}) })!;
   }
 
   /** Words to hide everywhere: an admin said they are personal. Each once, with its kind */
@@ -620,6 +647,8 @@ export interface TrainingSet {
     val: number;
     /** examples whose sentence has already left the queue */
     older: number;
+    /** examples by where they came from */
+    origins: Record<ItemOrigin, number>;
     /** words left out because a real name was still in the text after swapping */
     heldBack: string[];
     /** words answered both ways: fine if the sentences differ, worth a look */
@@ -654,6 +683,8 @@ export interface TrainingExample {
   kind?: ReviewKind;
   /** in the check file, not the training file */
   val: boolean;
+  /** where the sentence came from (none = a message) */
+  origin?: ItemOrigin;
   /** made-up words in `state` */
   fakes: string[];
 }
@@ -704,7 +735,7 @@ async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPerso
     if (real.some((r) => r.toLowerCase().split(/\s+/).some((t) => t.length > 2 && !own.has(t) && !isNameStopword(t) && left.has(t)))) continue;
     // split by word, so the check file holds words the training file never saw
     const val = crypto.createHash("sha256").update(item.span.trim().toLowerCase()).digest()[0] % 10 === 0;
-    return { id: item.id, state, shown, personal: ans.personal, ...(ans.kind ? { kind: ans.kind } : {}), val, fakes: [...left].filter((w) => !original.has(w)) };
+    return { id: item.id, state, shown, personal: ans.personal, ...(ans.kind ? { kind: ans.kind } : {}), ...(item.origin ? { origin: item.origin } : {}), val, fakes: [...left].filter((w) => !original.has(w)) };
   }
   return undefined;
 }
@@ -771,6 +802,7 @@ export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean
       train: train.length,
       val: val.length,
       older: kept.size,
+      origins: Object.fromEntries(ORIGINS.map((o) => [o, examples.filter((k) => (k.origin ?? "text") === o).length])) as Record<ItemOrigin, number>,
       heldBack,
       conflicts: [...answers].filter(([, a]) => a.size > 1).map(([w]) => w),
       ready: words >= TRAIN_MIN_WORDS && Math.min(personal, notPersonal) >= TRAIN_MIN_EACH,
@@ -819,11 +851,13 @@ export const capturesTraffic = (env = process.env): boolean => /^(1|true|yes|on)
 /** the queue from the environment */
 export function reviewQueueFromEnv(env = process.env, defaults?: { dir?: string }): ReviewQueue {
   const band = (env.SWAPARANG_REVIEW_BAND ?? "").split(",").map(Number);
+  const sample = env.SWAPARANG_REVIEW_SAMPLE?.trim() ? Number(env.SWAPARANG_REVIEW_SAMPLE) : 0.02;
   return new ReviewQueue({
     filePath: env.SWAPARANG_REVIEW_PATH?.trim() || (defaults?.dir ? path.join(defaults.dir, "review-queue.enc") : undefined),
     secret: env.SWAPARANG_REVIEW_SECRET || undefined,
     max: Number(env.SWAPARANG_REVIEW_MAX) || undefined,
     ttlDays: Number(env.SWAPARANG_REVIEW_TTL_DAYS) || undefined,
+    sample: sample >= 0 && sample <= 1 ? sample : 0,
     band: band.length === 2 && band.every((n) => Number.isFinite(n) && n >= 0 && n <= 1) && band[0] <= band[1] ? [band[0], band[1]] : undefined
   });
 }

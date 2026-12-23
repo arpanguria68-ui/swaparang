@@ -63,6 +63,8 @@ export interface AnthropicCtx {
   ocr?: OcrClient;
   /** what kind of document each image is, and the policy for it (documents.ts) */
   documents?: DocumentGate;
+  /** the text of an attached PDF or Word file, for the review queue (file-review.ts) */
+  onFileText?: import("./file-review.js").FileReview;
   /** the gateway's system prompt for forwarded requests (system-note.ts) */
   systemNote?: string;
   /** gateway error class (status, message, type, code) */
@@ -377,6 +379,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
       for (const f of ["source", "title", "context", "citations"]) delete block[f];
       block.type = "text";
       block.text = pdf.text;
+      ctx.onFileText?.(pdf.text, word ? "word" : "pdf");
     }
     const tooMuch = tooMuchText(slots.reduce((n, s) => n + s.get().length, 0) + toolInputs.reduce((n, b) => n + (JSON.stringify(b.input) ?? "").length, 0));
     if (tooMuch) throw makeError(413, tooMuch, "invalid_request_error", "text_too_long");

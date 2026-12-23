@@ -365,7 +365,7 @@ export async function cloakImage(image: Buffer, state: SwaparangState, ocr: OcrC
     return { image: hide ? await ocr.render(image, faces, read.turn ?? 0) : textOnly ? image : await bare(), replaced: hide ? faces.length : 0, text: "", cached, document, textOnly };
   }
   // the text model sees the whole image's text at once (names without a cue, kinds from context)
-  if (textModel) await textModel([{ text: lines.map((l) => l.text).join("\n"), typed: true }], state);
+  if (textModel) await textModel([{ text: lines.map((l) => l.text).join("\n"), typed: true, origin: "image" }], state);
   const edits: ImageEdit[] = [];
   const out: string[] = [];
   for (const line of lines) {

@@ -37,10 +37,11 @@ import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextMod
 import { promptSeederFromEnv } from "./prompt-models.js";
 import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
+import { fileReviewFromEnv } from "./file-review.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
 import { setHealthRules } from "./health.js";
-import { blockGuardRules, blockLines, describeUserRules, hiddenWordsTableSeeder, readWrittenCells, hideDetector, hideLines, parseUserRules, refuseCatchAll, rulesFromFields, toMarkdown, type UserRules } from "./user-rules.js";
+import { keepFilter, blockGuardRules, blockLines, describeUserRules, hiddenWordsTableSeeder, readWrittenCells, hideDetector, hideLines, parseUserRules, refuseCatchAll, rulesFromFields, toMarkdown, type UserRules } from "./user-rules.js";
 import { encodeText } from "./encoder.js";
 import crypto from "node:crypto";
 import { MetricsStore } from "./metrics.js";
@@ -231,7 +232,10 @@ export function createApp(opts?: {
   const ocrCaptured = ocrBase && misreadOpts ? withMisreadCapture(ocrBase, reviewQueue, misreadOpts) : ocrBase;
   const ocrClient = ocrCaptured ? cachedOcr(ocrCaptured, { max: Number(process.env.OCR_CACHE_IMAGES) || undefined }) : undefined;
   if (ocrBase && misreadOpts) console.log("[swaparang] Review queue also keeps image lines the OCR may have misread (SWAPARANG_REVIEW_OCR=0 to stop)");
-  const onDecision = capturing ? (traces: Parameters<typeof reviewQueue.fromDecision>[0], text: string) => void reviewQueue.fromDecision(traces, text) : undefined;
+  const onDecision = capturing ? (traces: Parameters<typeof reviewQueue.fromDecision>[0], text: string, origin?: "image") => void reviewQueue.fromDecision(traces, text, { origin }) : undefined;
+  // attached PDFs and Word files are read by the rules only; a few words the rules left in are looked at again later
+  const settled = (w: string) => reviewQueue.remembered().some((r) => r.term.toLowerCase() === w.trim().toLowerCase()) || keepFilter(userRules)(w);
+  const onFileText = capturing ? fileReviewFromEnv(reviewQueue, settled) : undefined;
   let seeder: TextModelSeeder | undefined;
   let firstBuild = true;
   // the saved words plus the slip-outs an admin confirmed; only the saved ones are shown on the Hidden words page
@@ -613,6 +617,7 @@ export function createApp(opts?: {
     textModel,
     ocr: ocrClient,
     documents,
+    onFileText,
     onCall: onGatewayCall,
     ownerAllowance: authOff ? undefined : ownerAllowance,
     tableSeeder: seedFile,
