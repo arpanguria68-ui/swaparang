@@ -107,6 +107,16 @@
     const jb = $("reviewJudgeBtn");
     jb.disabled = !data.judge || c.open === 0;
     jb.title = data.judge ? "" : "Set SWAPARANG_REVIEW_JUDGE_URL and SWAPARANG_REVIEW_JUDGE_MODEL on the server";
+    // an export with nothing answered would download an empty file
+    for (const [id, ready, why] of [["reviewExportBtn", c.judged + c.labelled - (c.imagesFixed || 0), "Answer a word first"], ["reviewExportOcrBtn", c.imagesFixed || 0, "Save the text of an image line first"]]) {
+      const a = $(id);
+      a.dataset.href ??= a.getAttribute("href");
+      a.dataset.title ??= a.title;
+      if (ready) a.setAttribute("href", a.dataset.href);
+      else a.removeAttribute("href");
+      a.setAttribute("aria-disabled", String(!ready));
+      a.title = ready ? a.dataset.title : why;
+    }
     if (!data.items.length) {
       host.innerHTML = `<div class="viz-empty">Nothing here yet. Unsure words show up as people use the gateway; you can also report a miss below.</div>`;
       return;

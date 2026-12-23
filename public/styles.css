@@ -498,6 +498,8 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--a
 .traffic-meta a { color: var(--accent); }
 
 /* ---------- review queue ---------- */
+#reviewFilter { width: auto; }
+#reviewCard a[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .review-table { max-height: 560px; }
 .review-table .data-table { font-family: inherit; font-size: 12.5px; }
 .review-ctx { max-width: 420px; color: var(--muted); line-height: 1.45; }
