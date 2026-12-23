@@ -108,15 +108,10 @@
     jb.disabled = !data.judge || c.open === 0;
     jb.title = data.judge ? "" : "Set SWAPARANG_REVIEW_JUDGE_URL and SWAPARANG_REVIEW_JUDGE_MODEL on the server";
     // an export with nothing answered would download an empty file
-    for (const [id, ready, why] of [["reviewExportBtn", c.judged + c.labelled - (c.imagesFixed || 0), "Answer a word first"], ["reviewExportOcrBtn", c.imagesFixed || 0, "Save the text of an image line first"]]) {
-      const a = $(id);
-      a.dataset.href ??= a.getAttribute("href");
-      a.dataset.title ??= a.title;
-      if (ready) a.setAttribute("href", a.dataset.href);
-      else a.removeAttribute("href");
-      a.setAttribute("aria-disabled", String(!ready));
-      a.title = ready ? a.dataset.title : why;
-    }
+    const ocr = $("reviewExportOcrBtn");
+    ocr.dataset.title ??= ocr.title;
+    link(ocr, c.imagesFixed ? "/api/review/export-ocr.jsonl" : "", "Save the text of an image line first", ocr.dataset.title);
+    loadTraining();
     if (!data.items.length) {
       host.innerHTML = `<div class="viz-empty">Nothing here yet. Unsure words show up as people use the gateway; you can also report a miss below.</div>`;
       return;
@@ -128,6 +123,33 @@
           : `<tr><td class="cell-main">${escapeHtml(i.span)}</td><td class="review-ctx">${marked(i.context, i.span)}</td><td>${modelCell(i)}</td><td>${judgeCell(i)}</td><td>${labelCell(i)}</td><td><button class="btn small" data-del="${i.id}" title="Remove from the queue">✕</button></td></tr>`
       )
       .join("")}</tbody></table></div>`;
+  }
+
+  // a link without an address is greyed out and does nothing
+  function link(a, href, why, title = "") {
+    if (href) a.setAttribute("href", href);
+    else a.removeAttribute("href");
+    a.setAttribute("aria-disabled", String(!href));
+    a.title = href ? title : why;
+  }
+
+  async function loadTraining() {
+    const judged = $("trainingJudged").checked ? "1" : "0";
+    const res = await fetch(`/api/review/training?judged=${judged}`).catch(() => null);
+    if (!res?.ok) return;
+    const s = await res.json();
+    $("trainingState").textContent = s.ready ? `ready, ${s.words} words` : `${s.words} of ${s.need.words} words`;
+    const list = (words) => words.slice(0, 10).map(escapeHtml).join(", ") + (words.length > 10 ? "…" : "");
+    const lines = [
+      `${s.words} words: ${s.personal} personal, ${s.notPersonal} not personal${s.judgeOnly ? ` (${s.judgeOnly} answered only by the judge model)` : ""}.`,
+      `${s.train} rows in the training file, ${s.val} in the check file.`,
+      s.ready ? "Enough to try a fine-tune." : `Worth training from about ${s.need.words} words, with at least ${s.need.each} of each answer.`,
+      s.heldBack.length ? `Left out, a real name was still in the text: ${list(s.heldBack)}.` : "",
+      s.conflicts.length ? `Answered both ways, check these: ${list(s.conflicts)}.` : ""
+    ];
+    $("trainingSummary").innerHTML = lines.filter(Boolean).map((l) => `<div class="guard-model-note">${l}</div>`).join("");
+    link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}` : "", "Answer a word first");
+    link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}` : "", "Not enough words yet to keep some aside");
   }
 
   async function loadReview() {
@@ -179,6 +201,7 @@
     }
   });
 
+  $("trainingJudged")?.addEventListener("change", loadTraining);
   $("reviewRefreshBtn")?.addEventListener("click", loadReview);
   $("reviewFilter")?.addEventListener("change", loadReview);
   $("reviewJudgeBtn")?.addEventListener("click", async () => {

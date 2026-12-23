@@ -35,7 +35,7 @@ import { DEFAULT_RULES, GuardrailStore, guardRequest, guardResponse, mergeReport
 import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, guardModelStatus, warmGuardModel, type InjectionClassifier } from "./guard-model.js";
 import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextModelSeeder } from "./text-model.js";
 import { promptSeederFromEnv } from "./prompt-models.js";
-import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, trainingRows, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
+import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, trainingSet, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
@@ -2397,10 +2397,17 @@ export function createApp(opts?: {
   // fine-tuning rows (stand-ins only), in the decision model's prompt layout; ?judged=0 = people's labels only
   app.get("/api/review/export.jsonl", requireAdmin, async (req, res) => {
     const q = reviewQueue;
-    const rows = await trainingRows(q.list(), { judged: req.query.judged !== "0" });
+    const set = await trainingSet(q.list(), { judged: req.query.judged !== "0" });
+    const part = req.query.set === "train" || req.query.set === "val" ? req.query.set : undefined;
+    const rows = part ? set[part] : set.all;
     res.setHeader("content-type", "application/x-ndjson; charset=utf-8");
-    res.setHeader("content-disposition", `attachment; filename="swaparang-review-${new Date().toISOString().slice(0, 10)}.jsonl"`);
+    res.setHeader("content-disposition", `attachment; filename="swaparang-review-${part ? `${part}-` : ""}${new Date().toISOString().slice(0, 10)}.jsonl"`);
     res.send(rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
+  });
+
+  // what the export would hold, after cleaning
+  app.get("/api/review/training", requireAdmin, async (req, res) => {
+    res.json((await trainingSet(reviewQueue.list(), { judged: req.query.judged !== "0" })).summary);
   });
 
   // OCR fine-tuning rows: line image + true text. Real pixels and text: for the training machine only

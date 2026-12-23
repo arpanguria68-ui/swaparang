@@ -10152,3 +10152,28 @@ test("206. Home page counts: saved counts survive a restart, and MCP calls and h
   assert.deepEqual(o.range.types.map((t) => t.count), [3]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("207. training data: a surname beside the answered word is swapped too, words are counted", async () => {
+  const { ReviewQueue, trainingSet } = await import("../src/review-queue.js");
+  const q = new ReviewQueue({});
+  const answer = (text: string, span: string, personal: boolean) => {
+    const item = q.report({ text, span, personal, kind: "PERSON" });
+    q.setLabel(item.id, { personal, ...(personal ? { kind: "PERSON" } : {}) }, "admin:t");
+  };
+  answer("Ask Ritu Sharma about the parcel.", "Ritu", true);
+  answer("Please send Sharma Devi the invoice.", "Devi", true);
+  answer("We close the books in March.", "March", false);
+  const set = await trainingSet(q.list());
+  const all = JSON.stringify(set.all);
+  for (const real of ["Ritu", "Sharma", "Devi"]) assert.ok(!all.includes(real), `${real} in the training rows`);
+  assert.equal(set.summary.words + set.summary.heldBack.length, 3);
+  assert.equal(set.summary.train + set.summary.val, set.all.length);
+  assert.equal(set.summary.ready, false);
+  // many names: a stand-in that matches another queued name must not get a good row left out
+  for (const n of ["Arjun Mehta", "Neha Gill", "Imran Qureshi", "Priya Nair", "Sana Sheikh", "Karan Malhotra", "Meera Iyer", "Asha Menon"]) answer(`${n} called about order 11.`, n.split(" ")[0], true);
+  answer("Arjun Mehta called about order 22.", "Arjun", true);
+  const big = await trainingSet(q.list());
+  assert.deepEqual(big.summary.heldBack, []);
+  assert.equal(big.summary.words, 11, "the same sentence with another number is one word to learn from");
+});
+
