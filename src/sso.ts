@@ -22,6 +22,7 @@ import { OidcClient, decideAccess, safeReturnTo, usernameFrom, verifiedEmail, ty
  *   SWAPARANG_SSO_ALLOWED_DOMAINS   only verified emails at these domains (comma-separated)
  *   SWAPARANG_SSO_ALLOWED_EMAILS    only these verified emails (with domains: either list lets one in)
  *   SWAPARANG_SSO_ADMIN_EMAILS      verified emails that get the admin role
+ *   Someone an admin approved (an emailed invite) needs no entry in either list.
  *   SWAPARANG_SSO_MONTHLY_LIMIT     calls a month for each new account (0 or blank = no limit)
  */
 
@@ -32,6 +33,8 @@ export interface SsoIdentity {
   username: string;
   /** a verified email only */
   email?: string;
+  /** the provider runs this mailbox today, so the address can't have moved to someone else since it was verified */
+  emailOwned?: boolean;
   provider: string;
 }
 
@@ -79,13 +82,14 @@ export function signupPolicyFromEnv(env = process.env): SignupPolicy {
 /**
  * Whether this person may sign in. `existing`: they already have an account (sign-up rules don't
  * apply to them, the allow-lists do). `invited`: the browser brought the right invite code.
+ * `approved`: an admin approved this person's request, which counts as being listed.
  */
-export function decideSignIn(id: SsoIdentity, policy: SignupPolicy, opts: { existing: boolean; invited: boolean }): { allowed: true; admin: boolean } | { allowed: false; reason: string } {
+export function decideSignIn(id: SsoIdentity, policy: SignupPolicy, opts: { existing: boolean; invited: boolean; approved?: boolean }): { allowed: true; admin: boolean } | { allowed: false; reason: string } {
   const email = id.email?.toLowerCase();
   const listed = policy.allowedDomains.length > 0 || policy.allowedEmails.length > 0;
-  if (listed) {
+  if (listed && !opts.approved) {
     const ok = !!email && (policy.allowedEmails.includes(email) || policy.allowedDomains.includes(email.split("@")[1] ?? ""));
-    if (!ok) return { allowed: false, reason: email ? `${email} is not on this service's allow-list.` : "This service needs a verified email address, and the provider sent none." };
+    if (!ok) return { allowed: false, reason: email ? `${email} is not on this service's allow-list. If you were invited, use the account for the address your invite was sent to.` : "This service needs a verified email address, and the provider sent none." };
   }
   const admin = !!email && policy.adminEmails.includes(email);
   if (opts.existing || admin) return { allowed: true, admin };
@@ -118,6 +122,8 @@ export function oidcProvider(id: string, cfg: OidcConfig, callbackPath: string, 
     async finish(q, browser) {
       const { claims, returnTo } = await client.finish(q, browser);
       const identity: SsoIdentity = { iss: cfg.issuer, sub: String(claims.sub), username: usernameFrom(claims), email: verifiedEmail(claims), provider: id };
+      // Google's own rule: it speaks for an address only at gmail.com or in a Workspace domain (the hd claim)
+      identity.emailOwned = cfg.issuer === GOOGLE_ISSUER && !!identity.email && (identity.email.endsWith("@gmail.com") || typeof claims.hd === "string");
       // the generic provider keeps its own rules (groups, its admin list) on top of the shared ones
       const access = opts?.useGroups ? decideAccess(claims, cfg) : undefined;
       return { identity, returnTo, access: access ? { allowed: access.allowed, admin: access.allowed && access.admin, reason: access.allowed ? undefined : access.reason } : undefined };

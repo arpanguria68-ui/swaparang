@@ -772,12 +772,15 @@ export function createApp(opts?: {
           res.setHeader("Set-Cookie", clear);
           return ssoPage(403, res, "Not allowed", access.reason ?? "This account may not sign in.");
         }
-        const existing = !!userStore.findByOidc(identity.iss, identity.sub);
-        const decision = decideSignIn(identity, signup, { existing, invited: inviteMatches(readCookie(req.headers.cookie, INVITE_COOKIE), signup) });
+        const known = userStore.findByOidc(identity.iss, identity.sub);
+        const invited = known ? undefined : userStore.findInvited(identity.email, !!identity.emailOwned);
+        const person = known ?? invited;
+        const decision = decideSignIn(identity, signup, { existing: !!person, invited: inviteMatches(readCookie(req.headers.cookie, INVITE_COOKIE), signup), approved: !!person?.email });
         if (!decision.allowed) {
           res.setHeader("Set-Cookie", clear);
           return ssoPage(403, res, "Not allowed", decision.reason);
         }
+        if (invited) userStore.joinInvited(invited, identity);
         const user = userStore.upsertOidc({
           iss: identity.iss,
           sub: identity.sub,
@@ -1155,7 +1158,7 @@ export function createApp(opts?: {
     let made: ReturnType<typeof userStore.invite> | undefined;
     try {
       made = userStore.invite(request.email, signup.monthlyLimit || undefined);
-      await sendEmail!(inviteEmail({ to: request.email, base: inviteBase!, code: made.code, username: made.username, hours: INVITE_HOURS, monthlyLimit: signup.monthlyLimit || undefined }));
+      await sendEmail!(inviteEmail({ to: request.email, base: inviteBase!, code: made.code, username: made.username, hours: INVITE_HOURS, monthlyLimit: signup.monthlyLimit || undefined, google: ssoProviders.some((p) => p.id === "google") }));
       accessRequests!.remove(request.id);
       res.json({ ok: true, username: made.username });
     } catch (err) {

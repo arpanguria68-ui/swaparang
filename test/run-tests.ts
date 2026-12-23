@@ -10663,3 +10663,82 @@ test("214. image lines: none from an ID card, saved versions without personal da
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("215. An invited person can come in with the provider account for the invited address, listed or not", async () => {
+  const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+  const { UserStore } = await import("../src/auth.js");
+  const { inviteEmail } = await import("../src/email.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-invg-"));
+  const usersPath = path.join(dir, "u.json");
+  const seed = new UserStore(usersPath);
+  const admin = seed.create({ username: "boss", password: "local-test-only-1", role: "admin" });
+  const fresh = seed.invite("Asha@shop.test", 100);
+  const ravi = seed.invite("ravi@gmail.com", 100);
+  seed.acceptInvite(ravi.code, "chosen-by-ravi-1");
+  const stepped = seed.invite("meena@gmail.com", 100);
+  seed.acceptInvite(stepped.code, "chosen-by-meena-1");
+  seed.setTwoStep(stepped.id, { secretEnc: "x", lastStep: 0, recovery: [] });
+  const off = seed.invite("gone@shop.test", 100);
+  seed.setDisabled(off.id, true);
+
+  let who: { iss: string; sub: string; username: string; email?: string; emailOwned?: boolean; provider: string };
+  const as = (sub: string, email?: string, emailOwned = false) => (who = { iss: "https://idp.test", sub, username: "someone", email, emailOwned, provider: "google" });
+  process.env.SWAPARANG_SSO_ALLOWED_EMAILS = "listed@shop.test";
+  let srv: http.Server | undefined;
+  try {
+    const { app } = createApp({ auth: "on", salt: "t", usersPath, gatewayPath: null, guardrailsPath: null, mcpHttp: false, guest: false, oidc: null, ssoProviders: [{
+      id: "google", label: "Sign in with Google", callbackPath: "/api/auth/sso/google/callback",
+      start: async () => ({ url: "https://idp.test/auth", browser: "b" }),
+      finish: async () => ({ identity: who, returnTo: "/" })
+    }] });
+    srv = await new Promise<http.Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+    const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const signIn = async () => {
+      const r = await fetch(`${base}/api/auth/sso/google/callback?code=x`);
+      const cookie = (r.headers.getSetCookie().find((c) => c.startsWith("swaparang_sid=")) ?? "").split(";")[0];
+      const me: any = cookie ? await (await fetch(`${base}/api/auth/me`, { headers: { cookie } })).json() : {};
+      return { status: r.status, id: me.user?.id, text: await r.text() };
+    };
+    const count = () => (JSON.parse(fs.readFileSync(usersPath, "utf8")).users as unknown[]).length;
+    const before = count();
+
+    as("s-x", "stranger@shop.test");
+    assert.deepEqual([(await signIn()).status, count()], [403, before], "nobody approved this address");
+    as("s-x", undefined);
+    assert.equal((await signIn()).status, 403, "an unverified address proves nothing");
+
+    // an unused invite: the same account, its allowance kept, and the emailed link is spent
+    as("s-asha", "asha@shop.test");
+    assert.deepEqual([(await signIn()).id, count()], [fresh.id, before]);
+    const accept = await fetch(`${base}/api/invite/accept`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: fresh.code, password: "someone-else-123" }) });
+    assert.equal(accept.status, 400);
+    assert.equal((await signIn()).id, fresh.id, "and again next time, though not on the list");
+    as("s-other", "asha@shop.test");
+    assert.equal((await signIn()).status, 403, "a second provider account can't take the same invite");
+
+    // an account with a password: only when the provider vouches for the mailbox today
+    as("s-ravi", "ravi@gmail.com", false);
+    assert.match((await signIn()).text, /already has a Swaparang account/);
+    as("s-ravi", "ravi@gmail.com", true);
+    assert.equal((await signIn()).id, ravi.id);
+    const login = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ravi", password: "chosen-by-ravi-1" }) });
+    assert.equal(login.status, 200, "the password still works");
+
+    as("s-meena", "meena@gmail.com", true);
+    assert.equal((await signIn()).status, 400, "a second step is not skipped");
+    as("s-gone", "gone@shop.test", true);
+    assert.match((await signIn()).text, /turned off/);
+    as("s-listed", "listed@shop.test");
+    assert.deepEqual([(await signIn()).status, count()], [200, before + 1], "the list still works");
+
+    const saved = new UserStore(usersPath);
+    assert.deepEqual([saved.get(fresh.id)!.monthlyLimit, saved.get(fresh.id)!.invite, saved.get(fresh.id)!.role, saved.get(admin.id)!.oidc], [100, undefined, "user", undefined]);
+    const mail = { to: "a@b.test", base: "https://swaparang.test", code: "c", username: "a", hours: 72 };
+    assert.match(inviteEmail({ ...mail, google: true }).text, /Continue with Google or set a password/);
+    assert.ok(!inviteEmail(mail).html.includes("Google"));
+  } finally {
+    srv?.close();
+    delete process.env.SWAPARANG_SSO_ALLOWED_EMAILS;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
