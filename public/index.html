@@ -954,6 +954,16 @@
             </div>
             <div id="datasetList" aria-live="polite"></div>
           </details>
+          <details class="guard-add" id="modelBox">
+            <summary>Test a new model: <span id="modelState">checking…</span></summary>
+            <p class="subtitle">Every model answers the same made-up test, which is kept out of the training data here. Nothing switches until you say so, and you can go back.</p>
+            <div id="modelMsg" class="subtitle" role="status"></div>
+            <div id="modelList"></div>
+            <div class="btn-row">
+              <button id="modelStopBtn" class="btn small" type="button" hidden>Stop the test</button>
+              <button id="modelBackBtn" class="btn small" type="button" hidden>Go back to the model used before</button>
+            </div>
+          </details>
           <div id="reviewItems"></div>
         </div>
         <div class="card" style="margin-top:14px;">

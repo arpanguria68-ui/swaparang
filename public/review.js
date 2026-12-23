@@ -160,8 +160,49 @@
     $("trainingSummary").innerHTML = lines.filter(Boolean).map((l) => `<div class="guard-model-note">${l}</div>`).join("");
     $("trainingClearBtn").hidden = !s.older;
     void loadDatasets(s.words);
+    void loadModels();
     link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}&fill=${fill}` : "", "Answer a word first");
     link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}&fill=${fill}` : "", "Not enough words yet to keep some aside");
+  }
+
+  let modelTimer;
+  let models = [];
+  async function loadModels(answer) {
+    clearTimeout(modelTimer);
+    const res = answer ? null : await fetch("/api/review/models").catch(() => null);
+    if (!answer && !res?.ok) return;
+    const s = answer ?? (await res.json());
+    models = s.models;
+    const now = models.find((m) => m.inUse);
+    $("modelState").textContent = !now ? "no local model is set up" : s.running ? `testing ${s.running.name}` : `${now.name} is in use`;
+    $("modelMsg").textContent = s.running
+      ? `Testing ${s.running.name}: ${s.running.done} of ${s.running.of || "…"}. People's messages can be slower until it ends.`
+      : s.failed
+        ? `The test stopped. ${s.failed}`
+        : "";
+    $("modelStopBtn").hidden = !s.running;
+    $("modelBackBtn").hidden = !s.canGoBack || !!s.running;
+    const words = (list) => (list.length ? `<div class="guard-model-note">${list.slice(0, 8).map(escapeHtml).join(", ")}${list.length > 8 ? "…" : ""}</div>` : "");
+    $("modelList").innerHTML = now
+      ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Model</th><th>Personal words let through</th><th>Ordinary words hidden</th><th>Names missed</th><th>Time a word</th><th></th></tr></thead><tbody>${models
+          .map((m, i) => {
+            const r = m.score;
+            const verdict = !m.verdict ? "" : m.verdict.better ? "No worse on any count" : `Not better: it ${m.verdict.against.join("; it ")}`;
+            return `<tr><td class="cell-main">${escapeHtml(m.name)}<div class="guard-model-note">${m.inUse ? "In use" : escapeHtml(m.server)}${r ? `, tested ${escapeHtml(new Date(r.testedAt).toLocaleDateString())}` : ""}</div>${verdict ? `<div class="guard-model-note">${escapeHtml(verdict)}</div>` : ""}</td>
+              ${r ? `<td>${r.letThrough.length} of ${r.personal}${words(r.letThrough)}</td><td>${r.hidden.length} of ${r.ordinary}${words(r.hidden)}</td><td>${r.namesMissed.length} of ${r.names}${words(r.namesMissed)}</td><td>${(r.msPerWord / 1000).toFixed(1)} s</td>` : `<td colspan="4">Not tested yet</td>`}
+              <td><div class="btn-row">${s.running ? "" : `<button class="btn small" type="button" data-test="${i}" aria-label="Test ${escapeHtml(m.name)}">${r ? "Test again" : "Test"}</button>${m.verdict ? `<button class="btn small${m.verdict.better ? " primary" : ""}" type="button" data-use="${i}" aria-label="Switch to ${escapeHtml(m.name)}">Switch to this</button>` : ""}`}</div></td></tr>`;
+          })
+          .join("")}</tbody></table></div>`
+      : "";
+    if (s.running) modelTimer = setTimeout(() => loadModels(), 3000);
+  }
+  async function modelAct(what, id) {
+    try {
+      await loadModels(await send("POST", `/api/review/models/${what}`, { id }));
+    } catch (err) {
+      window.alert(err.message);
+      loadModels();
+    }
   }
 
   async function loadDatasets(words) {
@@ -236,6 +277,17 @@
 
   $("trainingJudged")?.addEventListener("change", loadTraining);
   $("trainingFill")?.addEventListener("change", loadTraining);
+  $("modelBox")?.addEventListener("toggle", (e) => e.target.open && loadModels());
+  $("modelStopBtn")?.addEventListener("click", () => modelAct("stop"));
+  $("modelBackBtn")?.addEventListener("click", () => window.confirm("Go back to the model used before? It checks every message from now on.") && modelAct("back"));
+  $("modelList")?.addEventListener("click", (e) => {
+    const { test, use } = e.target.closest("button")?.dataset ?? {};
+    if (test) return modelAct("test", models[test].id);
+    const m = use && models[use];
+    if (!m) return;
+    const warn = m.verdict.better ? "" : `\n\nThe test says it isn't better: it ${m.verdict.against.join("; it ")}.`;
+    if (window.confirm(`Switch to ${m.name}? It checks every message from now on. You can go back.${warn}`)) modelAct("use", m.id);
+  });
   $("datasetMakeBtn")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     try {

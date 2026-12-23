@@ -795,7 +795,7 @@ export function rowsOf(k: Pick<TrainingExample, "state" | "shown" | "personal" |
   return [row(PERSONAL_QUESTION(k.shown), PERSONAL_OPTIONS, k.personal ? "B" : "A"), ...(kind >= 0 ? [row(KIND_QUESTION(k.shown), KIND_OPTIONS, LETTERS[kind])] : [])];
 }
 
-const namesRow = (state: string, names: string[]): TrainingRow => ({
+export const namesRow = (state: string, names: string[]): TrainingRow => ({
   messages: [...namesPrompt(state), { role: "assistant", content: `Names: ${names.join(", ") || "none"}` }]
 });
 

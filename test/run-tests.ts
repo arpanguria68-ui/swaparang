@@ -10434,7 +10434,7 @@ test("212. dataset versions: frozen, numbered once, and nothing the test asks ab
 
     // no word of the test or the check file is asked about in training, no question is there twice
     const asks = (rows: typeof z.train) => rows.filter((r) => !r.messages[2].content.startsWith("Names:"));
-    assert.ok([...asks(z.train), ...z.check, ...z.test].every((r) => askedAbout(r as never)), "every question's word is read");
+    assert.ok([...asks(z.train), ...z.check, ...asks(z.test)].every((r) => askedAbout(r as never)), "every question's word is read");
     const aside = new Set([...testWords(), ...z.check.map((r) => askedAbout(r as never))]);
     assert.deepEqual(asks(z.train).filter((r) => aside.has(askedAbout(r as never))), []);
     const all = [...z.train, ...z.check, ...z.test].map((r) => r.messages[1].content);
@@ -10458,6 +10458,120 @@ test("212. dataset versions: frozen, numbered once, and nothing the test asks ab
     assert.equal(await again.zip(2), undefined);
     assert.equal((await again.make()).version, 3);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("213. a new decision model is tested beside the one in use, switched to only when told, and switched back", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const http = await import("node:http");
+  const { DecisionModels, compare, cutOff } = await import("../src/model-test.js");
+  const { nameFinderFromEnv } = await import("../src/file-review.js");
+  const { testCases, namesCases, tuningCount } = await import("../src/test-set.js");
+  assert.ok(namesCases().length >= 40 && namesCases().every((c) => c.names.every((n) => c.text.includes(n))));
+  assert.equal(tuningCount(), 149);
+  assert.equal(cutOff([{ p: 0.2, personal: false }, { p: 0.8, personal: true }]), 0.51);
+
+  // two servers: the first knows some of the answers, the second all of them, on a scale of its own
+  const keys: Record<string, Set<string>> = { old: new Set(), new: new Set() };
+  let file = "a";
+  let slow = 0;
+  const personal = new Map(testCases().map((c) => [c.span + "\u0000" + c.personal, c]));
+  const serve = (who: "old" | "new") =>
+    http.createServer((req, res) => {
+      keys[who].add(req.headers.authorization ?? "");
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", async () => {
+        res.setHeader("content-type", "application/json");
+        if (req.url!.endsWith("/models")) return void res.end(JSON.stringify({ data: [{ id: `${who}.gguf`, created: Date.now(), meta: { size: who === "new" ? file : "x" } }] }));
+        if (slow) await new Promise((go) => setTimeout(go, slow));
+        const q = JSON.parse(body).messages[1].content as string;
+        if (q.startsWith("Text:")) {
+          const c = namesCases().find((c) => q.includes(c.text));
+          return void res.end(JSON.stringify({ choices: [{ message: { content: `Names: ${(who === "new" ? c?.names.join(", ") : c?.names[0]) || "none"}` } }] }));
+        }
+        const span = /(?: is |data is )"([^]+?)"(?: a person's name|\?)/.exec(q.slice(q.lastIndexOf("\nQuestion: ")))![1];
+        const yes = personal.has(span + "\u0000true") && !(who === "old" && span.length % 3 === 0);
+        const p = who === "new" ? (yes ? 0.4 : 0.1) : yes ? 0.99 : 0.01;
+        const kind = q.includes("what kind of personal data");
+        const top = kind ? [{ token: "B", logprob: 0 }] : [{ token: "B", logprob: Math.log(p) }, { token: "A", logprob: Math.log(1 - p) }];
+        res.end(JSON.stringify({ choices: [{ message: { content: "B" }, logprobs: { content: [{ token: "B", top_logprobs: top }] } }] }));
+      });
+    });
+  const servers = [serve("old"), serve("new")];
+  const urls = await Promise.all(servers.map((s) => new Promise<string>((go) => s.listen(0, "127.0.0.1", () => go(`http://127.0.0.1:${(s.address() as { port: number }).port}/v1`)))));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "models-"));
+  const saved = path.join(dir, "decision-model.json");
+  const env = { SWAPARANG_DECISION_URL: urls[0], SWAPARANG_DECISION_MODEL: "ft:v1", SWAPARANG_DECISION_KEY: "secret-key", SWAPARANG_DECISION_THRESHOLD: "0.855", SWAPARANG_DECISION_NEXT_URL: urls[1], LMSTUDIO_BASE_URL: "https://models.example.com/v1" };
+  try {
+    let switched = 0;
+    const m = new DecisionModels(env, saved, () => void switched++);
+    let l = await m.list();
+    // one file at the first server is the model in the settings, whatever it is called; no server off this network is asked
+    assert.deepEqual(l.models.map((x) => [x.name, x.inUse, !!x.score]), [["ft:v1", true, false], ["new.gguf", false, false]]);
+    const next = l.models[1].id;
+    await assert.rejects(m.use(next), /Test this model first/);
+    await assert.rejects(m.test("http://evil.example/v1 x"), /isn't on a server/);
+
+    const { finished } = await m.test(next); // tests the one in use too, to compare with
+    await assert.rejects(m.test(next), /being tested/);
+    await assert.rejects(m.use(next), /test is running/);
+    await finished;
+    l = await m.list();
+    const [now, neu] = l.models;
+    assert.equal(l.failed, undefined);
+    assert.equal(now.score!.threshold, 0.855);
+    assert.ok(neu.score!.threshold > 0.1 && neu.score!.threshold <= 0.4, "its own cut-off");
+    assert.equal(now.score!.personal + now.score!.ordinary, testCases().length - 149);
+    assert.ok(now.score!.letThrough.length > 5 && now.score!.namesMissed.length > 0);
+    assert.deepEqual([neu.score!.letThrough, neu.score!.namesMissed, neu.verdict!.better], [[], [], true]);
+    assert.equal(compare(neu.score!, now.score!).better, false);
+    assert.equal(switched, 0, "a test switches nothing");
+    assert.equal(m.env().SWAPARANG_DECISION_MODEL, "ft:v1");
+
+    // another file under the same name was never tested
+    file = "b";
+    await assert.rejects(m.use(next), /Test this model first/);
+    file = "a";
+    assert.equal((await m.use(next)).better, true);
+    assert.deepEqual([switched, m.env().SWAPARANG_DECISION_URL, m.env().SWAPARANG_DECISION_MODEL], [1, urls[1], "new.gguf"]);
+    assert.deepEqual(await nameFinderFromEnv(m.env())!(namesCases()[2].text), namesCases()[2].names);
+    assert.deepEqual([...keys.new], [""], "the key goes only to the server it is for");
+    assert.ok(keys.old.has("Bearer secret-key"));
+
+    // kept after a restart; the settings win once they name another model; back is one step
+    assert.equal(new DecisionModels(env, saved).env().SWAPARANG_DECISION_MODEL, "new.gguf");
+    assert.equal(new DecisionModels({ ...env, SWAPARANG_DECISION_MODEL: "ft:v3" }, saved).env().SWAPARANG_DECISION_MODEL, "ft:v3");
+    assert.ok(!fs.readFileSync(saved, "utf8").includes("secret-key"));
+    // a server the settings don't name is never used, whatever the file says
+    assert.equal(new DecisionModels({ ...env, SWAPARANG_DECISION_NEXT_URL: undefined }, saved).env().SWAPARANG_DECISION_MODEL, "ft:v1");
+    const edited = path.join(dir, "edited.json");
+    fs.writeFileSync(edited, fs.readFileSync(saved, "utf8").replace(`"url":"${urls[1]}"`, '"url":"http://10.0.0.9/v1"'));
+    assert.equal(new DecisionModels(env, edited).env().SWAPARANG_DECISION_URL, urls[0]);
+    assert.equal((await m.list()).models[0].name, "new.gguf");
+    m.back();
+    assert.equal(m.env().SWAPARANG_DECISION_MODEL, "ft:v1");
+    assert.throws(() => m.back(), /none to go back to/);
+
+    // a stopped test keeps the old result and says nothing went wrong
+    slow = 20;
+    const again = await m.test(next);
+    m.stop();
+    await again.finished;
+    l = await m.list();
+    assert.deepEqual([l.running, l.failed, !!l.models[1].score], [undefined, undefined, true]);
+    // a model that stops answering is reported
+    slow = 0;
+    const down = await m.test(next);
+    servers[1].closeAllConnections();
+    servers[1].close();
+    await down.finished;
+    assert.match((await m.list()).failed ?? "", /new\.gguf: /);
+  } finally {
+    servers.forEach((s) => (s.closeAllConnections(), s.close()));
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

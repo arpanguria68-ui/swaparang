@@ -9,7 +9,7 @@ COPY src ./src
 COPY public ./public
 COPY LICENSE ./LICENSE
 # the fixed test set and the older training rows, for dataset versions (made-up sentences)
-COPY eval/decision/dev.json eval/decision/heldout.json eval/decision/cases.json eval/decision/holdout.json eval/decision/usernames.json eval/decision/usernames-heldout.json ./eval/decision/
+COPY eval/decision/dev.json eval/decision/heldout.json eval/decision/cases.json eval/decision/holdout.json eval/decision/usernames.json eval/decision/usernames-heldout.json eval/decision/names.json ./eval/decision/
 COPY eval/decision/finetune/train.jsonl eval/decision/finetune/val.jsonl ./eval/decision/finetune/
 COPY scripts/post-deploy-check.mjs ./scripts/post-deploy-check.mjs
 
