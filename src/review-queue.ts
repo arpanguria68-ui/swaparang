@@ -47,6 +47,7 @@ import { encodeText, encodeValue, nameFirst } from "./encoder.js";
 import { detectPersonNames, isKnownName, isNameStopword } from "./names.js";
 import { isAlsoWord, namesNobody } from "./plain-words.js";
 import { conceptForLabel, isPrivateEndpoint } from "./text-model.js";
+import { testWords } from "./test-set.js";
 import { madeUpExamples, type MadeUp } from "./training-fill.js";
 
 export type ReviewKind = "PERSON" | "ADDRESS" | "ORG" | "ID" | "CONTACT";
@@ -191,9 +192,9 @@ export class ReviewQueue {
   }
 
   private load() {
-    const items = this.read<ReviewItem[]>(this.opts.filePath);
+    const items = this.readSealed<ReviewItem[]>(this.opts.filePath);
     if (items) this.items = items.filter((i) => i && typeof i.span === "string");
-    const kept = this.read<TrainingExample[]>(this.examplesPath);
+    const kept = this.readSealed<TrainingExample[]>(this.examplesPath);
     if (kept) this.kept = kept.filter((k) => k && typeof k.state === "string" && typeof k.shown === "string");
     for (const i of this.items) this.keys.add(keyOf(i));
     this.prune();
@@ -203,8 +204,8 @@ export class ReviewQueue {
   flush() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    this.write(this.opts.filePath, this.items);
-    if (this.keptChanged) this.write(this.examplesPath, this.kept);
+    this.writeSealed(this.opts.filePath, this.items);
+    if (this.keptChanged) this.writeSealed(this.examplesPath, this.kept);
     this.keptChanged = false;
   }
 
@@ -213,7 +214,8 @@ export class ReviewQueue {
     return this.opts.filePath && path.join(path.dirname(this.opts.filePath), "review-examples.enc");
   }
 
-  private read<T>(f: string | undefined): T | undefined {
+  /** a file encrypted with the queue's key */
+  readSealed<T>(f: string | undefined): T | undefined {
     if (!f || !fs.existsSync(f)) return undefined;
     try {
       const raw = JSON.parse(fs.readFileSync(f, "utf8"));
@@ -225,7 +227,7 @@ export class ReviewQueue {
     }
   }
 
-  private write(f: string | undefined, data: unknown) {
+  writeSealed(f: string | undefined, data: unknown) {
     if (!f) return;
     const iv = crypto.randomBytes(12);
     const c = crypto.createCipheriv("aes-256-gcm", this.key, iv);
@@ -658,6 +660,8 @@ export interface TrainingSet {
   /** the same rows split by word, about one word in ten kept aside to check the new model with */
   train: TrainingRow[];
   val: TrainingRow[];
+  /** how many of the training rows are made up */
+  madeUpRows: number;
   summary: {
     words: number;
     personal: number;
@@ -769,6 +773,8 @@ async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPerso
     // a list that leaves someone out would teach the model to miss them
     const sure = detectPersonNames(state).every((h) => names.some((n) => n.includes(h.match) || h.match.includes(n)));
     if (real.some((r) => r.toLowerCase().split(/\s+/).some((t) => t.length > 2 && !own.has(t) && !isNameStopword(t) && left.has(t)))) continue;
+    // a stand-in the fixed test asks about would keep this example out of a dataset version: try another
+    if (ans.personal && attempt < 3 && wordsOf(shown).some((w) => testWords().has(w))) continue;
     // split by word, so the check file holds words the training file never saw
     const val = crypto.createHash("sha256").update(item.span.trim().toLowerCase()).digest()[0] % 10 === 0;
     return { id: item.id, state, shown, personal: ans.personal, ...(ans.kind ? { kind: ans.kind } : {}), ...(item.origin ? { origin: item.origin } : {}), val, fakes: [...left].filter((w) => !original.has(w)), ...(sure ? { names } : {}) };
@@ -777,7 +783,7 @@ async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPerso
 }
 
 /** An example in the decision model's prompt layout. Made at export, so a new layout needs no new answers */
-function rowsOf(k: Pick<TrainingExample, "state" | "shown" | "personal" | "kind">): TrainingRow[] {
+export function rowsOf(k: Pick<TrainingExample, "state" | "shown" | "personal" | "kind">): TrainingRow[] {
   const row = (q: string, options: string[], letter: string): TrainingRow => ({
     messages: [
       { role: "system", content: SYSTEM_LETTER },
@@ -817,7 +823,7 @@ function fillFor(examples: TrainingExample[]): MadeUp[] {
 }
 
 /** Answers mixed, the same way every time: a file sorted by answer trains badly */
-function inMixedOrder(rows: TrainingRow[], mix: boolean): TrainingRow[] {
+export function inMixedOrder(rows: TrainingRow[], mix = true): TrainingRow[] {
   if (!mix) return rows;
   return rows
     .map((r) => ({ r, k: crypto.createHash("sha256").update(JSON.stringify(r)).digest("hex") }))
@@ -863,12 +869,14 @@ export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean
   const byPeople = examples.filter((k) => !k.val && (kept.has(k.id) || labelled.has(k.id)));
   const lists = opts?.full ? byPeople.filter((k) => k.names).map((k) => namesRow(k.state, k.names!)) : [];
   const made = opts?.full ? fillFor(examples) : [];
-  const train = inMixedOrder([...examples.filter((k) => !k.val).flatMap(rowsOf), ...lists, ...made.flatMap((m) => [...rowsOf(m), namesRow(m.state, m.names)])], !!opts?.full);
+  const madeRows = made.flatMap((m) => [...rowsOf(m), namesRow(m.state, m.names)]);
+  const train = inMixedOrder([...examples.filter((k) => !k.val).flatMap(rowsOf), ...lists, ...madeRows], !!opts?.full);
   const val = examples.filter((k) => k.val).flatMap(rowsOf);
   return {
     all,
     train,
     val,
+    madeUpRows: madeRows.length,
     summary: {
       words,
       personal,

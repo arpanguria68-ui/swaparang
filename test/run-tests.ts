@@ -10394,3 +10394,70 @@ test("211. the training file is balanced with made-up examples that never touch 
   assert.ok(!every.filter((e) => e.shown === "paneer").some((e) => JSON.stringify(set.train).includes(JSON.stringify(e.state).slice(1, -1))));
   assert.deepEqual((await q.training({ full: true })).train, set.train);
 });
+
+test("212. dataset versions: frozen, numbered once, and nothing the test asks about is trained on", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const crypto = await import("node:crypto");
+  const JSZip = (await import("jszip")).default;
+  const { ReviewQueue } = await import("../src/review-queue.js");
+  const { DatasetVersions, askedAbout } = await import("../src/datasets.js");
+  const { testCases, testWords } = await import("../src/test-set.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "datasets-"));
+  try {
+    const file = path.join(dir, "review-queue.enc");
+    const q = new ReviewQueue({ filePath: file });
+    const sets = new DatasetVersions(q, path.join(dir, "datasets"));
+    await assert.rejects(sets.make(), /Answer a word first/);
+    const people = ["farhan", "mitali", "obinna", "yasmeen", "tarun", "lerato", "nikita", "joaquin", "sumati", "ganesh", "ayesha", "henrik"];
+    for (const [i, w] of people.entries()) q.setLabel(q.report({ text: `please tell ${w} the shop opens at ${i + 1}`, span: w }).id, { personal: true, kind: "PERSON" }, "a");
+    // an ordinary word the test asks about too: this answer can't be trained on
+    const known = testCases().find((c) => !c.personal && /^[a-z]{4,}$/i.test(c.span))!.span;
+    q.setLabel(q.report({ text: `we looked at ${known} on monday`, span: known }).id, { personal: false }, "a");
+
+    const one = await sets.make({ by: "admin", model: "m1" });
+    const open = async (n: number) => {
+      const zip = await JSZip.loadAsync((await sets.zip(n))!);
+      const text = async (f: string) => zip.file(f)!.async("string");
+      const rows = async (f: string) => (await text(f)).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { messages: Array<{ content: string }> });
+      return { text, train: await rows("train.jsonl"), check: await rows("check.jsonl"), test: await rows("test.jsonl") };
+    };
+    const z = await open(1);
+    assert.deepEqual([one.version, one.words, one.added, one.ready, one.modelInUse, one.madeBy], [1, 13, 13, false, "m1", "admin"]);
+    assert.deepEqual([z.train.length, z.check.length, z.test.length], [one.rows.train, one.rows.check, one.rows.test]);
+    assert.equal(one.from.answered + one.from.madeUp + one.from.older, one.rows.train);
+    assert.ok(one.from.older > 1800 && one.leftOut >= 1);
+    for (const f of ["train.jsonl", "check.jsonl", "test.jsonl"] as const) assert.equal(crypto.createHash("sha256").update(await z.text(f)).digest("hex"), one.files[f]);
+    assert.equal(JSON.parse(await z.text("dataset.json")).version, 1);
+    assert.match(await z.text("README.txt"), /NEVER train on these/);
+
+    // no word of the test or the check file is asked about in training, no question is there twice
+    const asks = (rows: typeof z.train) => rows.filter((r) => !r.messages[2].content.startsWith("Names:"));
+    assert.ok([...asks(z.train), ...z.check, ...z.test].every((r) => askedAbout(r as never)), "every question's word is read");
+    const aside = new Set([...testWords(), ...z.check.map((r) => askedAbout(r as never))]);
+    assert.deepEqual(asks(z.train).filter((r) => aside.has(askedAbout(r as never))), []);
+    const all = [...z.train, ...z.check, ...z.test].map((r) => r.messages[1].content);
+    assert.equal(new Set(all).size, all.length);
+    assert.ok(!people.some((p) => new RegExp(`tell ${p}\\b`).test(all.join("\n"))), "no real name");
+
+    // frozen: later answers and an Undo leave it as it was; the same data makes no second version
+    await assert.rejects(sets.make({ by: "admin", model: "m1" }), /Nothing has changed since version 1/);
+    q.setLabel(q.report({ text: "ask manoj for the ladder", span: "manoj" }).id, { personal: true, kind: "PERSON" }, "a");
+    const two = await sets.make();
+    assert.deepEqual([two.version, two.added, two.testSet], [2, 1, one.testSet]);
+    assert.deepEqual((await open(1)).train, z.train);
+
+    // on disk only encrypted, and there after a restart; a deleted number is not used again
+    assert.ok(!fs.readFileSync(path.join(dir, "datasets", "v1.enc"), "utf8").includes("messages"));
+    q.flush();
+    const again = new DatasetVersions(new ReviewQueue({ filePath: file }), path.join(dir, "datasets"));
+    assert.deepEqual(again.list().map((v) => v.version), [2, 1]);
+    assert.ok(again.remove(2) && !again.remove(2));
+    assert.equal(fs.existsSync(path.join(dir, "datasets", "v2.enc")), false);
+    assert.equal(await again.zip(2), undefined);
+    assert.equal((await again.make()).version, 3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
