@@ -10,7 +10,7 @@
  */
 import crypto from "node:crypto";
 import { SwaparangState } from "./cache.js";
-import { decisionTextDetector, makeDecider, type Decider } from "./decision.js";
+import { decisionTextDetector, findNames, makeDecider, type Decider } from "./decision.js";
 import { encodeText } from "./encoder.js";
 import { runFor, turnsAt, type Turns } from "./fair-turn.js";
 import { decisionModelFromEnv } from "./prompt-models.js";
@@ -62,6 +62,15 @@ export function fileReview(queue: ReviewQueue, opts: FileReviewOptions): FileRev
       .catch(() => undefined) // the model is down or busy: this file is not looked at
       .finally(() => void waiting--);
   };
+}
+
+/** Reads a sentence for other people's names before it becomes a training example; undefined without a local decision model */
+export function nameFinderFromEnv(env = process.env): ((text: string) => Promise<string[]>) | undefined {
+  const d = decisionModelFromEnv(env);
+  if (!d || (!d.allowRemote && !isPrivateEndpoint(d.baseUrl))) return undefined;
+  const decide = makeDecider({ baseUrl: d.baseUrl, model: d.model, apiKey: d.apiKey, timeoutMs: d.timeoutMs });
+  const turns = turnsAt(`${d.baseUrl} ${d.model}`, d.concurrency ?? 4);
+  return (text) => runFor("(review)", () => findNames(decide, text, turns));
 }
 
 /** From the environment; undefined without a local decision model, or with SWAPARANG_REVIEW_FILES=0 */

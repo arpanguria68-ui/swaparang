@@ -37,7 +37,7 @@ import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextMod
 import { promptSeederFromEnv } from "./prompt-models.js";
 import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
-import { fileReviewFromEnv } from "./file-review.js";
+import { fileReviewFromEnv, nameFinderFromEnv } from "./file-review.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
 import { setHealthRules } from "./health.js";
@@ -222,7 +222,7 @@ export function createApp(opts?: {
   let fileGuardRules: GuardRule[] = [];
   // Review queue: misses people report and (SWAPARANG_REVIEW_CAPTURE=1) words the decision model was unsure about, kept encrypted
   // for an admin or a judge model to answer, then exported as fine-tuning rows (src/review-queue.ts)
-  const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined });
+  const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined, findNames: nameFinderFromEnv(process.env) });
   const judgeConfig = judgeConfigFromEnv(process.env);
   const capturing = capturesTraffic(process.env);
   if (capturing) console.log(`[swaparang] Review queue on: unsure words (P ${reviewQueue.band[0]} to ${reviewQueue.band[1]}) kept ${reviewQueue.ttlMs / 86_400_000} days${judgeConfig ? `, judge ${judgeConfig.model} (${judgeSeesClear(judgeConfig) ? "sees words" : "sees shapes only"})` : ""}`);

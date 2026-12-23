@@ -73,6 +73,8 @@ export interface ReviewItem {
   origin?: ItemOrigin;
   /** a spot check: the model was sure */
   sampled?: boolean;
+  /** other people in the sentence, found by the model (real names; none = not read yet) */
+  others?: string[];
   span: string;
   /** the text around the word, as it was (real values) */
   context: string;
@@ -139,6 +141,8 @@ export interface ReviewQueueOptions {
   /** share of the model's sure answers kept as spot checks, 0 to 1 (default none), and how many a day at most */
   sample?: number;
   samplePerDay?: number;
+  /** the people a sentence names, found by the local model: swapped too before a sentence becomes an example */
+  findNames?: (text: string) => Promise<string[]>;
 }
 
 /** Reports one person may have waiting: they must not push everything else out of the queue */
@@ -244,6 +248,7 @@ export class ReviewQueue {
     for (const i of kept) {
       if (live(i) || !i.context) continue;
       i.context = ""; // the word stays, the text it came from goes
+      delete i.others;
       delete i.judge;
       this.keys = new Set(this.items.map(keyOf));
       this.changed();
@@ -422,6 +427,17 @@ export class ReviewQueue {
     return this.items.length !== before;
   }
 
+  /** Other people in the item's sentence, found by the model: nobody answered them, so nothing else knows them */
+  private async nameOthers(i: ReviewItem) {
+    if (!this.opts.findNames || i.others || !i.context) return;
+    try {
+      i.others = await this.opts.findNames(i.context);
+      this.changed();
+    } catch {
+      // the model is down or busy: the example waits
+    }
+  }
+
   private dropKept(which: (k: TrainingExample) => boolean): number {
     const before = this.kept.length;
     this.kept = this.kept.filter((k) => !which(k));
@@ -451,11 +467,13 @@ export class ReviewQueue {
     const same = (k: TrainingExample, l: ReviewLabel | undefined) => !!l && k.personal === l.personal && k.kind === l.kind;
     const byId = new Map(this.kept.map((k) => [k.id, k]));
     for (const i of [...this.items]) {
+      if (i.label) await this.nameOthers(i);
       const label = i.label;
       const old = byId.get(i.id);
       if (old && same(old, label) && !leaks(old, known)) continue;
       if (old) this.dropKept((k) => k.id === i.id);
       if (!label || !i.context) continue;
+      if (this.opts.findNames && !i.others) continue; // not read yet (the model is down): next time
       const made = await makeExample(i, label, known);
       // undone, removed or answered again while it was being made: leave it to the next run
       if (!made || this.get(i.id)?.label !== label) continue;
@@ -475,7 +493,8 @@ export class ReviewQueue {
   /** the cleaned dataset: what is in the queue now, and the examples kept from before */
   async training(opts?: { judged?: boolean }): Promise<TrainingSet> {
     await this.keepExamples();
-    return trainingSet(this.list(), { ...opts, kept: this.kept });
+    if (opts?.judged !== false) for (const i of [...this.items]) if (i.judge) await this.nameOthers(i);
+    return trainingSet(this.list(), { ...opts, kept: this.kept, named: !!this.opts.findNames });
   }
 }
 
@@ -712,7 +731,9 @@ function leaks(k: TrainingExample, known: KnownPersonal[]): boolean {
 /** The answered sentence with stand-ins, or undefined when a real name can't be got out of it */
 async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPersonal[]): Promise<TrainingExample | undefined> {
   const person = (ans.kind ?? "PERSON") === "PERSON";
-  const beside = ans.personal && person ? besideName(item.context, item.span) : [];
+  const mine = item.span.toLowerCase();
+  const others = (item.others ?? []).filter((n) => !mine.includes(n.toLowerCase()) && !n.toLowerCase().includes(mine));
+  const beside = [...others, ...(ans.personal && person ? besideName(item.context, item.span) : [])];
   // only names from this sentence: a stand-in may well match someone else's name further down the queue
   const here = known.map((k) => k.span).filter((s) => item.context.includes(s));
   const real = [...detectPersonNames(item.context).map((h) => h.match), ...here, ...beside, ...(ans.personal ? [item.span] : [])];
@@ -754,7 +775,7 @@ function rowsOf(k: TrainingExample): TrainingRow[] {
 }
 
 /** The answered words as a cleaned dataset, with the examples `kept` from sentences that have expired */
-export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean; kept?: TrainingExample[] }): Promise<TrainingSet> {
+export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean; kept?: TrainingExample[]; /** hold back sentences not yet read for other names */ named?: boolean }): Promise<TrainingSet> {
   const known = knownPersonal(items);
   const kept = new Map((opts?.kept ?? []).map((k) => [k.id, k]));
   const examples: TrainingExample[] = [];
@@ -769,7 +790,7 @@ export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean
       if (item.source !== "ocr") answered(item.span, ans.personal);
       continue; // the sentence has expired: its example, if any, is among the kept ones
     }
-    const made = (item.label && kept.get(item.id)) || (await makeExample(item, ans, known));
+    const made = (item.label && kept.get(item.id)) || (opts?.named && !item.others ? undefined : await makeExample(item, ans, known));
     kept.delete(item.id);
     if (!made) {
       heldBack.push(item.span);
@@ -849,11 +870,12 @@ export function likeOriginal(fake: string, original: string, kind?: string): str
 export const capturesTraffic = (env = process.env): boolean => /^(1|true|yes|on)$/i.test(env.SWAPARANG_REVIEW_CAPTURE ?? "");
 
 /** the queue from the environment */
-export function reviewQueueFromEnv(env = process.env, defaults?: { dir?: string }): ReviewQueue {
+export function reviewQueueFromEnv(env = process.env, defaults?: { dir?: string; findNames?: ReviewQueueOptions["findNames"] }): ReviewQueue {
   const band = (env.SWAPARANG_REVIEW_BAND ?? "").split(",").map(Number);
   const sample = env.SWAPARANG_REVIEW_SAMPLE?.trim() ? Number(env.SWAPARANG_REVIEW_SAMPLE) : 0.02;
   return new ReviewQueue({
     filePath: env.SWAPARANG_REVIEW_PATH?.trim() || (defaults?.dir ? path.join(defaults.dir, "review-queue.enc") : undefined),
+    findNames: defaults?.findNames,
     secret: env.SWAPARANG_REVIEW_SECRET || undefined,
     max: Number(env.SWAPARANG_REVIEW_MAX) || undefined,
     ttlDays: Number(env.SWAPARANG_REVIEW_TTL_DAYS) || undefined,
