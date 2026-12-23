@@ -2,10 +2,11 @@
 import { casedNames, wordContinues } from "./escapes.js";
 import { pathParts } from "./path-names.js";
 import { escapeRegExp, unredactReply, type Vault as OpenMasqVault } from "@openmasq/redact";
-import { SwaparangState, hmacKey, NAME_PART, stripDigitsPunct } from "./cache.js";
+import { SwaparangState, hmacKey, NAME_PART } from "./cache.js";
 import { BARE_YEAR, computeSourceDigest, ENCODER_VERSION, verifyPayloadIntegrity } from "./encoder.js";
 import { hasHindi, insideHindiWord, isHindiCommon } from "./hindi.js";
 import { isNameStopword } from "./names.js";
+import { rewrittenNumbers } from "./number-forms.js";
 import { detectRegexHits } from "./regex.js";
 import { DecodePayloadResult, DecodeValueResult, EncodedPayload, Row } from "./types.js";
 
@@ -45,7 +46,7 @@ export function decodeValue(
 /**
  * Restore all fake tokens inside free-text or an LLM reply.
  * Supports exact vault lookup + Variant 2 hybrid matching for LLM formatting drift
- * (possessives, markdown bolding, phone hyphen/space changes).
+ * (possessives, markdown bolding). Numbers with other spacing or punctuation are always restored.
  */
 /**
  * Models often shorten a fake full name to one part ("Dear Pari," for the fake "Pari Desai"). Map
@@ -187,7 +188,7 @@ export function decodeText(
   //    (not a lone year: one saved before years were left alone would change every such year)
   const records = state.vault.findCandidateFakesForText(out).filter((r) => !BARE_YEAR.test(r.fake));
   const decClaimed: Array<{ start: number; end: number; real: string }> = [];
-  const taken = new Uint8Array(records.length ? out.length : 0); // characters already claimed
+  const taken = new Uint8Array(out.length); // characters already claimed
   const overlapsDec = (s: number, e: number) => taken.subarray(s, e).includes(1);
   const inWord = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c);
   for (const rec of records) {
@@ -212,6 +213,13 @@ export function decodeText(
       decClaimed.push({ start, end, real });
       restoredCount++;
     }
+  }
+  // 1a'. A number with other spacing or punctuation, or without its country code ("+91 74909-69052")
+  for (const n of rewrittenNumbers(out, state)) {
+    if (overlapsDec(n.start, n.end)) continue;
+    taken.fill(1, n.start, n.end);
+    decClaimed.push(n);
+    restoredCount++;
   }
   const sentinelToReal = new Map<string, string>();
   if (decClaimed.length > 0) {
@@ -274,12 +282,10 @@ export function decodeText(
     }
   }
 
-  // 3. Variant 2/3 Hybrid drift recovery (e.g., "+91 98765-43210", "**Reyansh Gupta's**", "REYANSH GUPTA")
+  // 3. Variant 2/3 Hybrid drift recovery (e.g., "**Reyansh Gupta's**", "REYANSH GUPTA")
   if (opts?.allowHybridFuzzy) {
     let outLower = out.toLowerCase();
-    const hasLongDigits = /\d[\d\s-]{7,}\d/.test(out);
-    const fuzzyCandidates = hasLongDigits ? state.vault.allFakesLongestFirst() : records;
-    for (const rec of fuzzyCandidates) {
+    for (const rec of records) {
       if (!rec.fake || rec.fake.startsWith("[") || rec.concept === NAME_PART) continue;
 
       if (outLower.includes(rec.fake.toLowerCase())) {
@@ -289,20 +295,6 @@ export function decodeText(
           out = out.replace(ciRx, (_full, poss) => `${rec.real}${poss ?? ""}`);
           outLower = out.toLowerCase();
           restoredCount++;
-        }
-      }
-
-      // Phone / Card / Aadhaar punctuation drift (e.g., +91 98765-43210 vs +919876543210)
-      if (hasLongDigits && (rec.concept === "Phone" || rec.concept === "CardNumber" || rec.concept === "Aadhaar")) {
-        const fakeDigits = stripDigitsPunct(rec.fake);
-        if (fakeDigits.length >= 10) {
-          const flexPattern = fakeDigits.split("").map((d) => escapeRegExp(d)).join("[\\s-]*");
-          const flexRx = new RegExp(`\\+?${flexPattern}`, "g");
-          if (flexRx.test(out)) {
-            out = out.replace(flexRx, rec.real);
-            outLower = out.toLowerCase();
-            restoredCount++;
-          }
         }
       }
     }

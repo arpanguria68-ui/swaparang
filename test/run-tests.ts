@@ -10974,3 +10974,136 @@ test("223. page start: who signed in is announced only once every script on the 
     assert.deepEqual(seen, [who]);
   }
 });
+
+test("220. a stand-in number comes back however the AI writes it: spaces, hyphens, no country code; never part of a longer or unclear one", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const REAL = "+919876543210";
+  /** "+917490969052" the ways a model writes it */
+  const ways = (f: string) => {
+    const n = f.slice(3);
+    return [f, `+91 ${n.slice(0, 5)}-${n.slice(5)}`, `+91 ${n.slice(0, 5)} ${n.slice(5)}`, n, `${n.slice(0, 5)} ${n.slice(5)}`, `0${n}`, `(+91) ${n.slice(0, 5)}-${n.slice(5)}`,
+      `+91-${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}`, `0091 ${n}`, `+91\u202f${n.slice(0, 5)}\u2011${n.slice(5)}`, `+91.${n.slice(0, 5)}.${n.slice(5)}`];
+  };
+
+  // the decoder itself, in any vault
+  const st = new SwaparangState({ salt: "forms" });
+  const put = (real: string, fake: string, concept: string) => st.vault.put(real, fake, concept, "replace");
+  const back = (s: string) => decodeText(s, st).restored;
+  put(REAL, "+917490969052", "Phone");
+  put("+44 20 7123 4567", "+44 31 8264 5093", "Phone");
+  put("(415) 777-2671", "(628) 555-0143", "Phone");
+  put("4539148803436467", "4716203958471120", "CardNumber");
+  put("50100234567812", "381920475562", "BankAccount");
+  put("123-45-6789", "912-34-8765", "SSN");
+  put("1990-05-12", "1987-11-23", "DateOfBirth");
+  for (const w of ways("+917490969052")) for (const [a, b] of [["Call ", "."], ["**", "** now"], ["1. ", "\n2. x"], ["(", ")"], ['{"p":"', '"}'], ["on\\n", ", ok"], ["tel:", " 10am"]]) assert.equal(back(a + w + b), a + REAL + b, a + w + b);
+  for (const w of ["+443182645093", "+44 3182 645093", "03182 645093", "31 8264 5093"]) assert.equal(back(`Ring ${w}.`), "Ring +44 20 7123 4567.", w);
+  assert.equal(back("Ring 628-555-0143 or 628.555.0143."), "Ring (415) 777-2671 or (415) 777-2671.");
+  assert.equal(back("Ring +1 628 555 0143."), "Ring +1 (415) 777-2671.", "the AI added the country code");
+  assert.equal(back("Card 4716 2039 5847 1120, account 3819-2047-5562, SSN 912348765."), "Card 4539148803436467, account 50100234567812, SSN 123-45-6789.");
+
+  // part of a longer number or code, another country, another number
+  for (const s of ["74909 69052 11", "12 74909 69052", "5574909-69052", "74909 6905", "74909 69053", "+44 74909 69052", "+4474909-69052", "TXN-74909-69052", "74909-69052-B", "x74909-69052", "74909 69052.50",
+    "4716 2039 5847 1120 3", "4716 2039 5847", "19871123", "+4716 2039 5847 1120"]) assert.equal(back(`See ${s} here`), `See ${s} here`);
+  // two values with these digits, or a real number with them
+  put("+447700900123", "+447490969052", "Phone");
+  assert.equal(back("Call 74909 69052."), "Call 74909 69052.", "two countries, one local number");
+  assert.equal(back("Call +91 74909 69052 or +44 74909 69052."), `Call ${REAL} or +447700900123.`);
+  put("628 264 50931", "77120934455", "RecordId");
+  put("31826450931", "62826450931", "RecordId");
+  assert.equal(back("Id 628 2645 0931"), "Id 628 2645 0931", "someone's real number");
+
+  // no hint of a wrong number in long text, and no slow one
+  const t0 = Date.now();
+  back("12 ".repeat(20_000) + "9".repeat(20_000) + "x " + "(1) ".repeat(20_000));
+  assert.ok(Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
+
+  // through the gateway: normal, streamed in every size of piece, and the Anthropic-style endpoint
+  let fake = "";
+  let write = (f: string) => f;
+  let size = 1;
+  const upstream = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      const body = JSON.parse(raw);
+      fake = /\+91\d{10}/.exec(JSON.stringify(body.messages))![0];
+      const reply = write(fake);
+      if (!body.stream) return void res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: reply } }] }));
+      res.setHeader("content-type", "text/event-stream");
+      for (let i = 0; i < reply.length; i += size) res.write(`data: ${JSON.stringify({ id: "x", choices: [{ index: 0, delta: { content: reply.slice(i, i + size) }, finish_reason: null }] })}\n\n`);
+      res.end(`data: ${JSON.stringify({ id: "x", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>((ok) => upstream.listen(0, "127.0.0.1", () => ok()));
+  const { app } = createApp({ auth: "off", salt: "forms-gw", usersPath: null, gatewayPath: null, guardrailsPath: null, rulesPath: null });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((ok) => server.once("listening", () => ok()));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const post = (url: string, body: unknown, key?: string) => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify(body) });
+  try {
+    const con = await (await post("/api/gateway/connections", { kind: "custom", name: "Mock", baseUrl: `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`, apiKey: "k", defaultModel: "m" })).json();
+    const key = (await (await post("/api/gateway/keys", { name: "forms", connectionId: con.connection.id })).json()).secret;
+    const messages = [{ role: "user", content: `Text me at ${REAL}.` }];
+    const json = async () => (await (await post("/v1/chat/completions", { model: "m", messages }, key)).json()).choices[0].message.content as string;
+    const lines = async (r: Response) => (await r.text()).split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
+    const streamed = async () => (await lines(await post("/v1/chat/completions", { model: "m", messages, stream: true }, key))).map((c) => c.choices?.[0]?.delta?.content ?? "").join("");
+    const anthropic = async () => (await lines(await post("/v1/messages", { model: "m", max_tokens: 100, messages, stream: true }, key))).map((c) => c.delta?.text ?? "").join("");
+    await json();
+    assert.notEqual(fake, REAL);
+    // every way in one reply (a key has a limit of calls a minute)
+    const letter = (nums: string[]) => nums.map((n, i) => `Line ${"abcdefghijklmnop"[i]}: the number on file is ${n} and nothing else was found.`).join("\n");
+    write = (f) => letter(ways(f));
+    const want = letter(ways(fake).map(() => REAL));
+    assert.equal(await json(), want);
+    for (size of [1, 2, 3, 5, 7, 11, 26, 31, 64, 200]) assert.equal(await streamed(), want, `in pieces of ${size}`);
+    size = 3;
+    assert.equal(await anthropic(), want);
+    // a number that really is made up keeps its warning, and a longer one is left as it is
+    write = () => "Try +91 91239-87650 as well, it was listed there too for the same customer.";
+    for (const ask of [json, streamed, anthropic]) assert.match(await ask(), /^Try \+91 91239-87650 as well.*Swaparang check: .*91239-?87650 is not in the data you sent/s);
+    write = (f) => `Reference ${f.slice(3, 8)} ${f.slice(8)} 4417 is on the first page of the file that you sent to me.`;
+    for (const ask of [json, streamed]) assert.ok((await ask()).startsWith(write(fake)));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    upstream.close();
+  }
+
+  // MCP: arguments to a wrapped tool, and a file with the real values
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { Server } = await import("@modelcontextprotocol/sdk/server/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { CallToolRequestSchema, ListToolsRequestSchema } = await import("@modelcontextprotocol/sdk/types.js");
+  const { createSwaparangMcpServer } = await import("../src/mcp.js");
+  const got: unknown[] = [];
+  const crm = new Server({ name: "crm", version: "1.0.0" }, { capabilities: { tools: {} } });
+  crm.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: "find_phone", description: "Find a customer by phone", inputSchema: { type: "object", properties: { phone: { type: "string" } } } }] }));
+  crm.setRequestHandler(CallToolRequestSchema, async (req) => {
+    got.push(req.params.arguments?.phone);
+    return { content: [{ type: "text", text: `Phone: ${REAL}` }] };
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-forms-"));
+  try {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await crm.connect(b);
+    const downstream = new Client({ name: "swaparang-test", version: "1" });
+    await downstream.connect(a);
+    const [c, d] = InMemoryTransport.createLinkedPair();
+    await createSwaparangMcpServer({ state: new SwaparangState({ salt: "forms-mcp" }), roots: [dir], downstream }).connect(d);
+    const model = new Client({ name: "model", version: "1" });
+    await model.connect(c);
+    const call = async (name: string, args: Record<string, unknown>) => ((await model.callTool({ name, arguments: args })) as { content: Array<{ text?: string }> }).content.map((x) => x.text ?? "").join("");
+    const mask = /\+91\d{10}/.exec(await call("find_phone", { phone: "x" }))![0];
+    assert.notEqual(mask, REAL);
+    got.length = 0;
+    for (const w of ways(mask)) await call("find_phone", { phone: w });
+    assert.deepEqual(got, ways(mask).map(() => REAL));
+    await call("reveal_to_file", { path: "out.txt", content: `${ways(mask).join("\n")}\n+91 91239-87650\n${mask.slice(3, 8)} ${mask.slice(8)} 4417` });
+    assert.equal(fs.readFileSync(path.join(dir, "out.txt"), "utf8"), `${ways(mask).map(() => REAL).join("\n")}\n+91 91239-87650\n${mask.slice(3, 8)} ${mask.slice(8)} 4417`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
