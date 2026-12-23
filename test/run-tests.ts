@@ -10546,6 +10546,11 @@ test("213. a new decision model is tested beside the one in use, switched to onl
     assert.equal(new DecisionModels(env, saved).env().SWAPARANG_DECISION_MODEL, "new.gguf");
     assert.equal(new DecisionModels({ ...env, SWAPARANG_DECISION_MODEL: "ft:v3" }, saved).env().SWAPARANG_DECISION_MODEL, "ft:v3");
     assert.ok(!fs.readFileSync(saved, "utf8").includes("secret-key"));
+    // a server the settings don't name is never used, whatever the file says
+    assert.equal(new DecisionModels({ ...env, SWAPARANG_DECISION_NEXT_URL: undefined }, saved).env().SWAPARANG_DECISION_MODEL, "ft:v1");
+    const edited = path.join(dir, "edited.json");
+    fs.writeFileSync(edited, fs.readFileSync(saved, "utf8").replace(`"url":"${urls[1]}"`, '"url":"http://10.0.0.9/v1"'));
+    assert.equal(new DecisionModels(env, edited).env().SWAPARANG_DECISION_URL, urls[0]);
     assert.equal((await m.list()).models[0].name, "new.gguf");
     m.back();
     assert.equal(m.env().SWAPARANG_DECISION_MODEL, "ft:v1");

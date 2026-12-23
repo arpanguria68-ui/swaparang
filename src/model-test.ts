@@ -174,7 +174,13 @@ export class DecisionModels {
     try {
       const was = JSON.parse(fs.readFileSync(file, "utf8")) as Saved;
       this.saved.scores = was.scores ?? {};
-      if (was.base === base) this.saved.choices = was.choices ?? [];
+      // messages are read by this model before anything is hidden: the address comes from the settings, never from the file
+      const kept = (was.choices ?? []).flatMap((c) => {
+        const url = this.servers().find((u) => u === c.url);
+        return url && typeof c.model === "string" && c.threshold > 0 && c.threshold <= 1 ? [{ url, model: c.model, threshold: Number(c.threshold) }] : [];
+      });
+      if (was.base === base && kept.length === (was.choices ?? []).length) this.saved.choices = kept;
+      else if (was.base === base) console.warn("[swaparang] The decision model chosen on the Review queue page is on a server the settings no longer name: using the one in the settings");
       else if (was.choices?.length) console.log("[swaparang] The settings name another decision model than when one was chosen on the Review queue page: using the one in the settings");
     } catch (e) {
       console.warn(`[swaparang] ${path.basename(file)} can't be read, using the decision model in the settings: ${(e as Error).message}`);
@@ -203,6 +209,12 @@ export class DecisionModels {
     return trim(url) === trim(this.processEnv.SWAPARANG_DECISION_URL ?? "") ? this.processEnv.SWAPARANG_DECISION_KEY : undefined;
   }
 
+  /** every server the settings name */
+  private servers(): string[] {
+    const e = this.processEnv;
+    return [...new Set([e.SWAPARANG_DECISION_URL, e.SWAPARANG_DECISION_NEXT_URL, e.LMSTUDIO_BASE_URL].filter((u): u is string => !!u?.trim()).map(trim))];
+  }
+
   private save() {
     if (!this.file) return;
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -213,8 +225,7 @@ export class DecisionModels {
   private async served(): Promise<{ now: Served; all: Served[] } | undefined> {
     const d = decisionModelFromEnv(this.env());
     if (!d) return undefined;
-    const urls = [d.baseUrl, this.processEnv.SWAPARANG_DECISION_URL, this.processEnv.SWAPARANG_DECISION_NEXT_URL, this.processEnv.LMSTUDIO_BASE_URL].filter((u): u is string => !!u?.trim()).map(trim);
-    const usable = [...new Set(urls)].filter((u) => d.allowRemote || isPrivateEndpoint(u));
+    const usable = this.servers().filter((u) => d.allowRemote || isPrivateEndpoint(u));
     const all = (await Promise.all(usable.map((u) => this.modelsAt(u)))).flat();
     // llama.cpp serves one file and answers to any name: the name in the settings then means that file
     const here = all.filter((m) => m.url === trim(d.baseUrl));
