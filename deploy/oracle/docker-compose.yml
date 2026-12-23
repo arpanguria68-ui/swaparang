@@ -109,6 +109,8 @@ services:
       # DECISION_URL=http://llamacpp:8080/v1 sends the questions to the llamacpp service instead of Ollama
       - SWAPARANG_DECISION_URL=${DECISION_URL:-${DECISION_MODEL:+http://ollama:11434/v1}}
       - SWAPARANG_DECISION_MODEL=${DECISION_MODEL:-}
+      # a second model server, holding a new decision model to test and switch to (Review queue page)
+      - SWAPARANG_DECISION_NEXT_URL=${DECISION_NEXT_GGUF:+http://llamacpp-next:8080/v1}
       - SWAPARANG_DECISION_THRESHOLD=${DECISION_THRESHOLD:-}
       - SWAPARANG_DECISION_BUDGET_MS=${DECISION_BUDGET_MS:-25000}
       - SWAPARANG_DECISION_CONCURRENCY=${DECISION_CONCURRENCY:-}
@@ -254,7 +256,7 @@ services:
   # three-sentence messages in 22 s against 77 s at DECISION_CONCURRENCY=1 (one question at a time is
   # fastest: parallel questions share the 4 cores). Turn on in .env with COMPOSE_PROFILES=llamacpp,
   # DECISION_GGUF=<file in ./models> and DECISION_URL=http://llamacpp:8080/v1.
-  llamacpp:
+  llamacpp: &llamacpp
     logging: *logging
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
     profiles: ["llamacpp"]
@@ -288,6 +290,14 @@ services:
       resources:
         limits:
           memory: ${LLAMACPP_MEMORY:-4g}
+
+  # A new decision model beside the one in use, to test it on the Review queue page and switch without
+  # a restart. Turn on with COMPOSE_PROFILES=llamacpp,llamacpp-next and DECISION_NEXT_GGUF=<file in ./models>.
+  # It needs as much memory as the first one. Keep it running for as long as its model is in use.
+  llamacpp-next:
+    <<: *llamacpp
+    profiles: ["llamacpp-next"]
+    command: ["-m", "/models/${DECISION_NEXT_GGUF:-next.gguf}", "--host", "0.0.0.0", "--port", "8080", "-t", "${LLAMACPP_THREADS:-4}", "-c", "${LLAMACPP_CTX:-8192}", "-np", "${LLAMACPP_PARALLEL:-4}", "--cache-ram", "${LLAMACPP_CACHE_MB:-256}", "--swa-full", "--jinja"]
 
   # Optional, NVIDIA GPU hosts only: vLLM serves the decision model to many users at once (continuous
   # batching, prefix caching for the shared start of every question). Needs the NVIDIA Container Toolkit.

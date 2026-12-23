@@ -10,8 +10,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-import { inMixedOrder, rowsOf, type ReviewKind, type ReviewQueue, type TrainingRow, type TrainingSet } from "./review-queue.js";
-import { olderRows, testCases, testSetId, testWords } from "./test-set.js";
+import { inMixedOrder, namesRow, rowsOf, type ReviewKind, type ReviewQueue, type TrainingRow, type TrainingSet } from "./review-queue.js";
+import { namesCases, olderRows, testCases, testSetId, testWords } from "./test-set.js";
 
 export interface DatasetVersion {
   version: number;
@@ -46,6 +46,9 @@ const lines = (rows: TrainingRow[]) => rows.map((r) => JSON.stringify(r) + "\n")
 const question = (r: TrainingRow) => r.messages[1].content;
 /** the word a row asks about ("" for a row that lists names) */
 export const askedAbout = (r: TrainingRow): string => /(?: is |data is )"([^]+?)"(?: a person's name|\?)/.exec(question(r).slice(question(r).lastIndexOf("\nQuestion: ")))?.[1]?.toLowerCase() ?? "";
+
+/** the names a row lists, and each part of them */
+const listed = (r: TrainingRow) => r.messages[2].content.replace(/^Names:/, "").toLowerCase().split(",").flatMap((n) => [n.trim(), ...n.trim().split(/\s+/)]);
 
 export class DatasetVersions {
   private index: { last: number; versions: DatasetVersion[] };
@@ -84,7 +87,7 @@ export class DatasetVersions {
     const s = now.summary;
     if (!s.words) throw new Error("Answer a word first: there is nothing new to train on.");
 
-    const test = testCases().flatMap((c) => rowsOf({ state: c.text, shown: c.span, personal: c.personal, kind: c.label as ReviewKind | undefined }));
+    const test = testCases().flatMap((c) => rowsOf({ state: c.text, shown: c.span, personal: c.personal, kind: c.label as ReviewKind | undefined })).concat(namesCases().map((c) => namesRow(c.text, c.names)));
     const tested = testWords();
     const check = now.val.filter((r) => !tested.has(askedAbout(r)));
     const aside = new Set(check.map(askedAbout));
@@ -92,6 +95,7 @@ export class DatasetVersions {
     const seen = new Set([...test, ...check].map(question));
     const usable = (r: TrainingRow) => {
       const w = askedAbout(r);
+      if (!w && listed(r).some((n) => tested.has(n))) return false;
       if ((w && (tested.has(w) || aside.has(w))) || seen.has(question(r))) return false;
       seen.add(question(r));
       return true;

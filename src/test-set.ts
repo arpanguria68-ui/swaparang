@@ -25,13 +25,26 @@ export function testCases(): TestCase[] {
   return cases;
 }
 
+/** The first sentences (the dev set) choose a model's cut-off (src/model-test.ts); it is scored on the others */
+export const tuningCount = (): number => (testCases().length ? (JSON.parse(fs.readFileSync(new URL("dev.json", HERE), "utf8")).cases as TestCase[]).length : 0);
+
+let people: Array<{ text: string; names: string[] }> | undefined;
+/** Texts with everyone they name, for the model's other job: listing the names */
+export function namesCases(): Array<{ text: string; names: string[] }> {
+  const f = new URL("names.json", HERE);
+  return (people ??= fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).cases : []) as Array<{ text: string; names: string[] }>;
+}
+
 /** Changes only when a test sentence does: scores are comparable only between versions with the same one */
-export const testSetId = (): string => crypto.createHash("sha256").update(JSON.stringify(testCases())).digest("hex").slice(0, 12);
+export const testSetId = (): string => crypto.createHash("sha256").update(JSON.stringify([testCases(), namesCases()])).digest("hex").slice(0, 12);
 
 let words: Set<string> | undefined;
 /** The words the test asks about, and each part of a person's name, in lower case */
 export function testWords(): ReadonlySet<string> {
-  return (words ??= new Set(testCases().flatMap((c) => [c.span.toLowerCase(), ...(c.label === "PERSON" ? c.span.toLowerCase().split(/\s+/) : [])])));
+  return (words ??= new Set([
+    ...testCases().flatMap((c) => [c.span.toLowerCase(), ...(c.label === "PERSON" ? c.span.toLowerCase().split(/\s+/) : [])]),
+    ...namesCases().flatMap((c) => c.names.flatMap((n) => [n.toLowerCase(), ...n.toLowerCase().split(/\s+/)]))
+  ]));
 }
 
 /** The rows the model in use was first trained on, one JSON object per line. Its check rows ask about words that

@@ -38,7 +38,8 @@ import { decisionModelFromEnv, promptSeederFromEnv } from "./prompt-models.js";
 import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
 import { DatasetVersions } from "./datasets.js";
-import { fileReviewFromEnv, nameFinderFromEnv } from "./file-review.js";
+import { fileReviewFromEnv, nameFinderFromEnv, type FileReview } from "./file-review.js";
+import { DecisionModels } from "./model-test.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
 import { setHealthRules } from "./health.js";
@@ -223,7 +224,10 @@ export function createApp(opts?: {
   let fileGuardRules: GuardRule[] = [];
   // Review queue: misses people report and (SWAPARANG_REVIEW_CAPTURE=1) words the decision model was unsure about, kept encrypted
   // for an admin or a judge model to answer, then exported as fine-tuning rows (src/review-queue.ts)
-  const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined, findNames: nameFinderFromEnv(process.env) });
+  // the decision model in use: the environment's, or one an admin tested and chose (src/model-test.ts)
+  const decisionModels = new DecisionModels(process.env, vaultPath ? path.join(path.dirname(vaultPath), "decision-model.json") : undefined);
+  let findNames = nameFinderFromEnv(decisionModels.env());
+  const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined, findNames: findNames && ((text) => findNames!(text)) });
   const datasets = new DatasetVersions(reviewQueue, vaultPath ? path.join(path.dirname(vaultPath), "datasets") : undefined);
   const judgeConfig = judgeConfigFromEnv(process.env);
   const capturing = capturesTraffic(process.env);
@@ -237,7 +241,8 @@ export function createApp(opts?: {
   const onDecision = capturing ? (traces: Parameters<typeof reviewQueue.fromDecision>[0], text: string, origin?: "image") => void reviewQueue.fromDecision(traces, text, { origin }) : undefined;
   // attached PDFs and Word files are read by the rules only; a few words the rules left in are looked at again later
   const settled = (w: string) => reviewQueue.remembered().some((r) => r.term.toLowerCase() === w.trim().toLowerCase()) || keepFilter(userRules)(w);
-  const onFileText = capturing ? fileReviewFromEnv(reviewQueue, settled) : undefined;
+  let fileLook = capturing ? fileReviewFromEnv(reviewQueue, settled, decisionModels.env()) : undefined;
+  const onFileText: FileReview | undefined = fileLook && ((text, origin) => fileLook?.(text, origin));
   let seeder: TextModelSeeder | undefined;
   let firstBuild = true;
   // the saved words plus the slip-outs an admin confirmed; only the saved ones are shown on the Hidden words page
@@ -248,13 +253,20 @@ export function createApp(opts?: {
   let hiding: UserRules | undefined;
   const applyRules = (r: UserRules | undefined) => {
     hiding = withRemembered(r);
-    seeder = promptSeederFromEnv(process.env, { textDetector: opts?.textDetector, rules: hiding ?? null, onDecision, log: firstBuild ? (l) => console.log(`[swaparang] ${l}`) : undefined });
+    seeder = promptSeederFromEnv(decisionModels.env(), { textDetector: opts?.textDetector, rules: hiding ?? null, onDecision, log: firstBuild ? (l) => console.log(`[swaparang] ${l}`) : undefined });
     firstBuild = false;
     userRules = r;
     setHealthRules(r);
     fileGuardRules = blockGuardRules(r);
   };
   applyRules(userRules);
+  let modelChoice = {}; // a new one per switch: guests' seeders are built again
+  decisionModels.onChange(() => {
+    applyRules(userRules);
+    findNames = nameFinderFromEnv(decisionModels.env());
+    if (fileLook) fileLook = fileReviewFromEnv(reviewQueue, settled, decisionModels.env());
+    modelChoice = {};
+  });
   if (userRules && (userRules.hide.length || userRules.keep.length || userRules.block.length || userRules.guidance)) console.log(`[swaparang] ${describeUserRules(userRules)}`);
   const saveRules = (r: UserRules) => {
     applyRules(r);
@@ -435,7 +447,12 @@ export function createApp(opts?: {
   const stateOf = (res: Response): SwaparangState => guestOf(res)?.state ?? (authOff ? state : workbenchVault(userOf(res).id));
   const noSeeder: TextModelSeeder = () => Promise.resolve({ added: 0, failed: 0 });
   // a guest's own hidden words plus the local models (their text is kept out of the review queue)
-  const guestSeeder = (g: GuestSession): TextModelSeeder => (g.seeder ??= promptSeederFromEnv(process.env, { textDetector: opts?.textDetector, rules: g.words ?? null }) ?? noSeeder);
+  const seederFor = new WeakMap<GuestSession, object>();
+  const guestSeeder = (g: GuestSession): TextModelSeeder => {
+    if (seederFor.get(g) !== modelChoice) g.seeder = undefined;
+    seederFor.set(g, modelChoice);
+    return (g.seeder ??= promptSeederFromEnv(decisionModels.env(), { textDetector: opts?.textDetector, rules: g.words ?? null }) ?? noSeeder);
+  };
   const wordsOf = (res: Response): UserRules | undefined => (guestOf(res) ? guestOf(res)!.words : userRules);
   const guardRulesOf = (res: Response): GuardRule[] => {
     const g = guestOf(res);
@@ -2432,7 +2449,7 @@ export function createApp(opts?: {
   app.post("/api/review/datasets", requireAdmin, async (req, res) => {
     const body = (req.body ?? {}) as { judged?: unknown; fill?: unknown };
     try {
-      res.json({ version: await datasets.make({ judged: body.judged !== false, fill: body.fill !== false, by: userOf(res).username, model: decisionModelFromEnv(process.env)?.model }) });
+      res.json({ version: await datasets.make({ judged: body.judged !== false, fill: body.fill !== false, by: userOf(res).username, model: decisionModelFromEnv(decisionModels.env())?.model }) });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -2452,6 +2469,23 @@ export function createApp(opts?: {
     if (!datasets.remove(Number(req.params.n))) return void res.status(404).json({ error: "No such version." });
     res.json({ ok: true });
   });
+
+  // is a new decision model better than the one in use? An admin tests, then decides (src/model-test.ts)
+  const modelsRoute = (method: "get" | "post", route: string, act: (id: string) => unknown) =>
+    app[method](route, requireAdmin, async (req, res) => {
+      try {
+        const id = (req.body as { id?: unknown } | undefined)?.id;
+        await act(typeof id === "string" ? id : "");
+        res.json(await decisionModels.list());
+      } catch (err) {
+        res.status(400).json({ error: (err as Error).message });
+      }
+    });
+  modelsRoute("get", "/api/review/models", () => undefined);
+  modelsRoute("post", "/api/review/models/test", (id) => decisionModels.test(id));
+  modelsRoute("post", "/api/review/models/stop", () => decisionModels.stop());
+  modelsRoute("post", "/api/review/models/use", (id) => decisionModels.use(id));
+  modelsRoute("post", "/api/review/models/back", () => decisionModels.back());
 
   // OCR fine-tuning rows: line image + true text. Real pixels and text: for the training machine only
   app.get("/api/review/export-ocr.jsonl", requireAdmin, (_req, res) => {
