@@ -933,6 +933,7 @@
                 <option value="labelled">Labelled</option>
                 <option value="remembered">Remembered</option>
               </select>
+              <button id="reviewOneBtn" class="btn small primary" type="button" disabled>Answer one by one</button>
               <button id="reviewRefreshBtn" class="btn small">Refresh</button>
               <button id="reviewJudgeBtn" class="btn small">Ask judge model (10)</button>
               <a id="reviewExportOcrBtn" class="btn small" href="/api/review/export-ocr.jsonl" download title="Line images with their true text, for fine-tuning the OCR reader. Holds real image text: keep it on the training machine.">Export image lines</a>
@@ -940,6 +941,7 @@
           </div>
           <div class="eval-kpis" id="reviewKpis" aria-live="polite"></div>
           <div class="subtitle" id="reviewNote" style="margin:6px 0 10px;">The real text around each word is kept encrypted on this server and shown only to admins. Exported rows swap every personal value for a stand-in. After Undo, people who already used the word keep their stand-in for it.</div>
+          <div id="reviewOne" class="review-one" role="region" aria-label="Answer one by one" hidden></div>
           <details class="guard-add" id="trainingBox">
             <summary>Training data: <span id="trainingState">checking…</span></summary>
             <p class="subtitle">Your answered words, cleaned for fine-tuning the model: each word and sentence once, names swapped for stand-ins, and anything with a real name still in it left out. These cleaned copies stay after the real text expires; Undo or Remove deletes them. Read a file through before it leaves this server.</p>

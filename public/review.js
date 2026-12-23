@@ -91,6 +91,143 @@
       </div></div>`;
   }
 
+  // ---- one at a time: the next word shows at once, the answer is saved behind it ----
+  let one; // { left, done: [{ items, saved }], error } while open
+  let saving = Promise.resolve();
+
+  async function openOne() {
+    const items = (await send("GET", "/api/review")).items.filter((i) => (i.source === "ocr" ? !i.fix : !i.label));
+    const times = new Map();
+    for (const i of items) times.set(i.span, (times.get(i.span) || 0) + 1);
+    // words before image lines (only words count towards the 200), what people reported first, then words that come up most
+    const rank = (i) => (i.source === "ocr" ? 0 : (i.source === "report" ? 1e6 : 1e3) + times.get(i.span));
+    one = { left: items.sort((a, b) => rank(b) - rank(a)), done: [], error: "" };
+    showOne();
+    $("reviewOne").scrollIntoView({ block: "nearest" });
+  }
+
+  function closeOne() {
+    one = undefined;
+    $("reviewOne").hidden = true;
+    saving.then(loadReview);
+    $("reviewOneBtn").focus();
+  }
+
+  const sameWord = (i) => (i.source === "ocr" ? [] : one.left.filter((x) => x !== i && x.source !== "ocr" && x.span === i.span));
+
+  function showOne() {
+    const host = $("reviewOne");
+    host.hidden = false;
+    const i = one.left[0];
+    const answered = one.done.reduce((n, d) => n + d.items.length, 0);
+    const undo = one.done.length ? `<button class="btn small" type="button" data-one="undo">Undo last<kbd>U</kbd></button>` : "";
+    const close = `<button class="btn small" type="button" data-one="close">Close<kbd>Esc</kbd></button>`;
+    const head = `<div class="subtitle" role="status">${answered} answered, ${one.left.length} left${one.error ? `. <strong>${escapeHtml(one.error)}</strong>` : ""}</div>`;
+    if (!i) {
+      host.innerHTML = `${head}<h4>${answered ? "That was the last one" : "Nothing is waiting"}</h4><div class="btn-row">${undo}${close}</div>`;
+      host.querySelector("[data-one=close]").focus();
+      return;
+    }
+    if (i.source === "ocr") {
+      const o = i.ocr || {};
+      host.innerHTML = `${head}<img class="review-crop" alt="Image line" src="data:image/png;base64,${o.crop || ""}" />
+        <label>What does the line say?<input id="reviewOneText" autocomplete="off" value="${escapeHtml(o.alt && o.alt.length > i.span.length ? o.alt : i.span)}" /></label>
+        <div class="btn-row"><button class="btn small primary" type="button" data-one="fix">Save<kbd>Enter</kbd></button><button class="btn small" type="button" data-one="skip">Skip</button>${undo}${close}</div>`;
+      $("reviewOneText").focus();
+      return;
+    }
+    const same = sameWord(i).length;
+    const guess = i.judge?.kind || i.expected?.kind || i.modelLabel;
+    host.innerHTML = `${head}<h4>${escapeHtml(i.span)}</h4><div class="review-ctx">${marked(i.context, i.span)}</div>
+      <div class="subtitle">Is this word personal here? If yes, pick what it is.</div>
+      <div class="btn-row">${KINDS.map(([k, t], n) => `<button class="btn small" type="button" data-one="${k}">${t}<kbd>${n + 1}</kbd></button>`).join("")}<button class="btn small" type="button" data-one="no">Not personal<kbd>N</kbd></button></div>
+      ${same ? `<label class="traffic-auto"><input type="checkbox" id="reviewOneSame" /> Same answer for the ${same} other sentence${same === 1 ? "" : "s"} with this word</label>` : ""}
+      <div class="btn-row"><button class="btn small" type="button" data-one="skip">Skip<kbd>S</kbd></button>${undo}${close}</div>
+      ${guess ? `<div class="guard-model-note">Its guess: ${escapeHtml(KINDS.find(([k]) => k === guess)?.[1] || guess)}</div>` : ""}`;
+    host.tabIndex = -1;
+    host.focus({ preventScroll: true });
+  }
+
+  // one after the other, so an Undo never overtakes the answer it undoes
+  function saveLater(work, onFail) {
+    saving = saving.then(work).catch((err) => {
+      if (!one) return void window.alert(err.message);
+      one.error = `Not saved: ${err.message}`;
+      onFail();
+      showOne();
+    });
+  }
+
+  function answerOne(what) {
+    const i = one.left[0];
+    if (what === "close") return closeOne();
+    if (what === "undo") {
+      const last = one.done.pop();
+      if (!last) return;
+      one.error = "";
+      one.left.unshift(...last.items);
+      saveLater(
+        async () => {
+          for (const x of last.items) if (last.saved.has(x.id)) await send("DELETE", `/api/review/${x.id}/label`);
+        },
+        () => {}
+      );
+      return showOne();
+    }
+    if (!i) return;
+    one.error = "";
+    if (what === "skip") {
+      one.left.shift();
+      return showOne();
+    }
+    const items = $("reviewOneSame")?.checked ? [i, ...sameWord(i)] : [i];
+    const text = $("reviewOneText")?.value;
+    if (what === "fix" && !text.trim()) return;
+    const entry = { items, saved: new Set() };
+    one.left = one.left.filter((x) => !items.includes(x));
+    one.done.push(entry);
+    const mine = one;
+    saveLater(
+      async () => {
+        for (const x of items) {
+          if (what === "fix") await send("PUT", `/api/review/${x.id}/fix`, { text });
+          else await send("PUT", `/api/review/${x.id}/label`, what === "no" ? { personal: false } : { personal: true, kind: what });
+          entry.saved.add(x.id);
+        }
+      },
+      () => {
+        // what was not saved is asked again
+        const back = items.filter((x) => !entry.saved.has(x.id) && !mine.left.includes(x));
+        mine.left.unshift(...back);
+        entry.items = items.filter((x) => entry.saved.has(x.id));
+        if (!entry.items.length) mine.done = mine.done.filter((d) => d !== entry);
+      }
+    );
+    showOne();
+  }
+
+  $("reviewOneBtn")?.addEventListener("click", () => openOne().catch((err) => window.alert(err.message)));
+  $("reviewOne")?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-one]");
+    if (b) answerOne(b.dataset.one);
+  });
+  document.addEventListener("keydown", (e) => {
+    // a key held down answers once; keys typed elsewhere on the page are left alone
+    if (!one || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !$("reviewOne").contains(document.activeElement)) return;
+    if (e.key === "Escape") return closeOne();
+    if (e.target.id === "reviewOneText") {
+      if (e.key === "Enter" && !e.isComposing) answerOne("fix");
+      return;
+    }
+    const kind = /^[1-5]$/.test(e.key) && KINDS[Number(e.key) - 1][0];
+    const key = e.key.toLowerCase();
+    if (key === "u") answerOne("undo");
+    else if (key === "s") answerOne("skip");
+    else if (one.left[0]?.source !== "ocr" && (kind || key === "n")) answerOne(kind || "no");
+    else return;
+    e.preventDefault();
+  });
+
   function render(data) {
     const sub = $("reviewSubtitle");
     const kpis = $("reviewKpis");
@@ -110,6 +247,7 @@
     kpis.innerHTML = tiles
       .map(([l, v, s]) => `<div class="stat"><div class="stat-label">${escapeHtml(l)}</div><div class="stat-value">${Number(v).toLocaleString()}</div><div class="stat-sub">${escapeHtml(s)}</div></div>`)
       .join("");
+    $("reviewOneBtn").disabled = !(c.open + c.judged);
     const jb = $("reviewJudgeBtn");
     jb.disabled = !data.judge || c.open === 0;
     jb.title = data.judge ? "" : "Set SWAPARANG_REVIEW_JUDGE_URL and SWAPARANG_REVIEW_JUDGE_MODEL on the server";
