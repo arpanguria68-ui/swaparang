@@ -159,8 +159,30 @@
     ];
     $("trainingSummary").innerHTML = lines.filter(Boolean).map((l) => `<div class="guard-model-note">${l}</div>`).join("");
     $("trainingClearBtn").hidden = !s.older;
+    void loadDatasets(s.words);
     link($("reviewExportBtn"), s.train ? `/api/review/export.jsonl?set=train&judged=${judged}&fill=${fill}` : "", "Answer a word first");
     link($("reviewExportValBtn"), s.val ? `/api/review/export.jsonl?set=val&judged=${judged}&fill=${fill}` : "", "Not enough words yet to keep some aside");
+  }
+
+  async function loadDatasets(words) {
+    const res = await fetch("/api/review/datasets").catch(() => null);
+    if (!res?.ok) return;
+    const { next, versions } = await res.json();
+    const b = $("datasetMakeBtn");
+    b.textContent = `Save as version ${next}`;
+    b.disabled = !words;
+    b.title = words ? "A fixed copy with the older training rows and the test set" : "Answer a word first";
+    $("datasetList").innerHTML = versions.length
+      ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Version</th><th>Answered words</th><th>Rows to train on</th><th>Check / test rows</th><th>Test set</th><th></th></tr></thead><tbody>${versions
+          .map(
+            (v) => `<tr><td class="cell-main">${v.version}<div class="guard-model-note">${escapeHtml(new Date(v.madeAt).toLocaleDateString())}</div></td>
+              <td>${v.words}${v.added && v.added !== v.words ? ` (${v.added > 0 ? "+" : ""}${v.added})` : ""}<div class="guard-model-note">${v.personal} personal, ${v.notPersonal} not${v.ready ? "" : ". Too few to train on yet"}</div></td>
+              <td>${v.rows.train}<div class="guard-model-note">${v.from.answered} answered, ${v.from.madeUp} made up, ${v.from.older} older${v.leftOut ? `. ${v.leftOut} left out: the test asks about the same word` : ""}</div></td>
+              <td>${v.rows.check} / ${v.rows.test}</td><td><code>${escapeHtml(v.testSet)}</code></td>
+              <td><div class="btn-row"><a class="btn small" href="/api/review/datasets/${v.version}.zip" download aria-label="Download version ${v.version}">Download</a><button class="btn small" type="button" data-dataset="${v.version}" aria-label="Delete version ${v.version}">Delete</button></div></td></tr>`
+          )
+          .join("")}</tbody></table></div><p class="subtitle">Undo or Remove doesn't change a saved version; delete the version too if its data should go. Compare models only on the same test set.</p>`
+      : "";
   }
 
   async function loadReview() {
@@ -214,6 +236,25 @@
 
   $("trainingJudged")?.addEventListener("change", loadTraining);
   $("trainingFill")?.addEventListener("change", loadTraining);
+  $("datasetMakeBtn")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      await send("POST", "/api/review/datasets", { judged: $("trainingJudged").checked, fill: $("trainingFill").checked });
+    } catch (err) {
+      window.alert(err.message);
+    }
+    loadTraining();
+  });
+  $("datasetList")?.addEventListener("click", async (e) => {
+    const n = e.target.closest("[data-dataset]")?.dataset.dataset;
+    if (!n || !window.confirm(`Delete version ${n}? This can't be undone, and its number is not used again.`)) return;
+    try {
+      await send("DELETE", `/api/review/datasets/${n}`);
+    } catch (err) {
+      window.alert(err.message);
+    }
+    loadTraining();
+  });
   $("trainingClearBtn")?.addEventListener("click", async () => {
     if (!window.confirm("Delete the training examples whose sentences have expired? This can't be undone. Examples still in the queue stay.")) return;
     try {

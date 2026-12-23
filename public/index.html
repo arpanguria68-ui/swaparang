@@ -947,10 +947,12 @@
             <label class="traffic-auto"><input type="checkbox" id="trainingJudged" checked /> Include words only the judge model answered</label>
             <label class="traffic-auto"><input type="checkbox" id="trainingFill" checked /> Add made-up examples so both answers, and messages and documents, are balanced</label>
             <div class="btn-row">
-              <a id="reviewExportBtn" class="btn small primary" download>Download training file</a>
+              <button id="datasetMakeBtn" class="btn small primary" type="button">Save as version 1</button>
+              <a id="reviewExportBtn" class="btn small" download>Download training file</a>
               <a id="reviewExportValBtn" class="btn small" download>Download check file</a>
               <button id="trainingClearBtn" class="btn small" type="button" hidden>Delete older examples</button>
             </div>
+            <div id="datasetList" aria-live="polite"></div>
           </details>
           <div id="reviewItems"></div>
         </div>

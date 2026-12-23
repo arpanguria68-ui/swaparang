@@ -34,9 +34,10 @@ import { tooMuchText } from "./limits.js";
 import { DEFAULT_RULES, GuardrailStore, guardRequest, guardResponse, mergeReports, DETECTORS, evaluateText, validateRules, validateUserRules, applyModelGuards, modelCheckText, type GuardRule, type GuardScope } from "./guardrails.js";
 import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, guardModelStatus, warmGuardModel, type InjectionClassifier } from "./guard-model.js";
 import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextModelSeeder } from "./text-model.js";
-import { promptSeederFromEnv } from "./prompt-models.js";
+import { decisionModelFromEnv, promptSeederFromEnv } from "./prompt-models.js";
 import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
 import { withMisreadCapture, misreadOptionsFromEnv } from "./ocr-review.js";
+import { DatasetVersions } from "./datasets.js";
 import { fileReviewFromEnv, nameFinderFromEnv } from "./file-review.js";
 import { cachedOcr, documentText, mergeRows, ocrClientFromEnv, parseImageDataUrl, type OcrClient } from "./image-cloak.js";
 import { DOC_TYPES, cachedDocumentModel, documentGate, startDocumentModel, validateDocPolicy, type DocModel } from "./documents.js";
@@ -223,6 +224,7 @@ export function createApp(opts?: {
   // Review queue: misses people report and (SWAPARANG_REVIEW_CAPTURE=1) words the decision model was unsure about, kept encrypted
   // for an admin or a judge model to answer, then exported as fine-tuning rows (src/review-queue.ts)
   const reviewQueue = reviewQueueFromEnv(process.env, { dir: vaultPath ? path.dirname(vaultPath) : undefined, findNames: nameFinderFromEnv(process.env) });
+  const datasets = new DatasetVersions(reviewQueue, vaultPath ? path.join(path.dirname(vaultPath), "datasets") : undefined);
   const judgeConfig = judgeConfigFromEnv(process.env);
   const capturing = capturesTraffic(process.env);
   if (capturing) console.log(`[swaparang] Review queue on: unsure words (P ${reviewQueue.band[0]} to ${reviewQueue.band[1]}) kept ${reviewQueue.ttlMs / 86_400_000} days${judgeConfig ? `, judge ${judgeConfig.model} (${judgeSeesClear(judgeConfig) ? "sees words" : "sees shapes only"})` : ""}`);
@@ -2421,6 +2423,34 @@ export function createApp(opts?: {
     const deleted = reviewQueue.clearOlder();
     reviewQueue.flush();
     res.json({ ok: true, deleted });
+  });
+
+  // numbered dataset versions (src/datasets.ts): frozen copies with the fixed test set
+  app.get("/api/review/datasets", requireAdmin, (_req, res) => {
+    res.json({ next: datasets.next(), versions: datasets.list() });
+  });
+  app.post("/api/review/datasets", requireAdmin, async (req, res) => {
+    const body = (req.body ?? {}) as { judged?: unknown; fill?: unknown };
+    try {
+      res.json({ version: await datasets.make({ judged: body.judged !== false, fill: body.fill !== false, by: userOf(res).username, model: decisionModelFromEnv(process.env)?.model }) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+  app.get("/api/review/datasets/:n.zip", requireAdmin, async (req, res) => {
+    try {
+      const zip = await datasets.zip(Number(req.params.n));
+      if (!zip) return void res.status(404).json({ error: "No such version." });
+      res.setHeader("content-type", "application/zip");
+      res.setHeader("content-disposition", `attachment; filename="swaparang-data-v${Number(req.params.n)}.zip"`);
+      res.send(zip);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+  app.delete("/api/review/datasets/:n", requireAdmin, (req, res) => {
+    if (!datasets.remove(Number(req.params.n))) return void res.status(404).json({ error: "No such version." });
+    res.json({ ok: true });
   });
 
   // OCR fine-tuning rows: line image + true text. Real pixels and text: for the training machine only
