@@ -5,17 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <meta name="robots" content="noindex" />
-  <title>Set your Swaparang password</title>
+  <title>Set up your Swaparang account</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/legal/legal.css" />
 </head>
 <body>
   <main>
-    <h1>Set your password</h1>
+    <h1>Set up your account</h1>
+    <div id="sso" hidden>
+      <p id="ssoButtons"></p>
+      <p class="meta">Use the account for the address your invite was sent to.</p>
+      <h2>Or set a password</h2>
+    </div>
     <form id="f">
       <p><label for="p1">Password (at least 10 characters)</label><br /><input id="p1" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></p>
       <p><label for="p2">The same password again</label><br /><input id="p2" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></p>
-      <p><button type="submit">Create my account</button></p>
+      <p><button type="submit" class="btn">Create my account</button></p>
     </form>
     <p id="s" role="status"></p>
     <p>By creating the account you accept the <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a>.</p>

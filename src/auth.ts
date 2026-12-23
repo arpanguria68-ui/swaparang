@@ -159,8 +159,30 @@ export class UserStore {
   }
 
   /**
+   * The invited account for an address the provider has verified, not yet joined to a provider. An unused invite
+   * may be claimed even after its link ran out: the link expires in case it leaks, the approval doesn't. One that
+   * already has a password is joined only when the provider still vouches for the address (`owned`), and never when
+   * it is an admin's or has a second step, which a provider sign-in would skip.
+   */
+  findInvited(email: string | undefined, owned: boolean): User | undefined {
+    const user = email ? this.users.find((u) => !u.oidc && u.email?.toLowerCase() === email.toLowerCase()) : undefined;
+    if (user?.disabled) throw new Error("This account is turned off. Ask the service's owner.");
+    if (user && !user.invite && (!owned || user.role === "admin" || user.twoStep)) throw new Error("This address already has a Swaparang account. Sign in with its username and password.");
+    return user;
+  }
+
+  /** joins an invited account to the provider account that proved its address; upsertOidc finds it from then on */
+  joinInvited(user: User, id: { iss: string; sub: string }): void {
+    if (user.invite) user.passwordHash = ""; // the random one nobody knows
+    delete user.invite;
+    user.oidc = { iss: id.iss, sub: id.sub };
+    this.persist();
+  }
+
+  /**
    * The account for someone signed in through the identity provider: found by issuer + subject (never
-   * by username or email, so a provider account can't take over a local one), or created with role
+   * by username or email, so a provider account can't take over a local one; invited accounts are joined
+   * by findInvited + joinInvited before this), or created with role
    * "user" and a free username. adminFromProvider grants admin; when the provider stops granting it,
    * an admin role that came from the provider is taken back (one an admin gave by hand stays).
    */
