@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// "Connect a harness": ready-to-paste setup for agent harnesses, IDEs, SDKs and automation tools.
+// "Connect an app": ready-to-paste setup for agent harnesses, IDEs, SDKs and automation tools.
 // Reads the endpoint from the Gateway card; uses the key just created when it is still on screen.
 (() => {
   const HARNESSES = [
@@ -42,10 +42,10 @@
         return ["Adds Swaparang's tools (swaparang_file, inspect_file, reveal_to_file, ...) to Claude Code. Leave out --header to sign in with OAuth instead (run /mcp in Claude Code).",
           `claude mcp add --transport http swaparang ${mcp} --header "Authorization: Bearer ${K}"`];
       case "claude-code-gateway":
-        return ["Every prompt, file and tool result Claude Code sends is cloaked; replies and tool inputs come back decoded. Create the key on an Anthropic connection to keep using Claude models (other connections are translated).",
+        return ["Every prompt, file and tool result Claude Code sends has its personal data hidden; replies and tool inputs come back with the real values. Create the key on an Anthropic connection to keep using Claude models (other connections are translated).",
           `# bash / zsh\nexport ANTHROPIC_BASE_URL="${O}"\nexport ANTHROPIC_AUTH_TOKEN="${K}"\nclaude\n\n# PowerShell\n$env:ANTHROPIC_BASE_URL = "${O}"\n$env:ANTHROPIC_AUTH_TOKEN = "${K}"\nclaude`];
       case "claude-office":
-        return ["On the add-in's sign-in screen choose \"Cloud provider or gateway\", then Gateway, and enter these two. Sheets, documents and questions are cloaked on the way out; replies and what Claude writes into the file come back decoded. Claude models need a key on an Anthropic connection. With NVIDIA, Hugging Face, DeepSeek, Mistral or another service, type that service's model name when the add-in asks for a model ID, or \"default\" for the connection's own; pick a model that can use tools, as reading and writing cells depends on it. Anthropic makes the add-in for Claude, so other models may do less well. Web searches Claude makes use the stand-ins, so they won't find real people or firms.",
+        return ["On the add-in's sign-in screen choose \"Cloud provider or gateway\", then Gateway, and enter these two. Personal data in sheets, documents and questions is hidden on the way out; replies and what Claude writes into the file come back with the real values. Claude models need a key on an Anthropic connection. With NVIDIA, Hugging Face, DeepSeek, Mistral or another service, type that service's model name when the add-in asks for a model ID, or \"default\" for the connection's own; pick a model that can use tools, as reading and writing cells depends on it. Anthropic makes the add-in for Claude, so other models may do less well. Web searches Claude makes use the stand-ins, so they won't find real people or firms.",
           `Gateway URL:  ${O}\nAPI token:    ${K}`];
       case "vscode-model":
         return ["Run \"Chat: Manage Language Models\", choose Add Models > Custom Endpoint, give it the key, then fill in the file VS Code opens like this, with a model name your connection offers. Covers chat and agents; suggestions as you type still go to GitHub.",
@@ -73,10 +73,10 @@
         return ["pip install anthropic", `import anthropic\n\nclient = anthropic.Anthropic(base_url="${O}", api_key="${K}")\nm = client.messages.create(model="default", max_tokens=300, messages=[{"role": "user", "content": "Hello"}])\nprint(m.content[0].text)`];
       case "agents-sdk":
         return ["pip install openai-agents. Swaparang's tools in an agent; the model can go through Swaparang too.",
-          `from agents import Agent, Runner\nfrom agents.mcp import MCPServerStreamableHttp\n\nasync with MCPServerStreamableHttp(name="swaparang", params={"url": "${mcp}", "headers": {"Authorization": "Bearer ${K}"}}) as cloak:\n    agent = Agent(name="analyst", instructions="Use Swaparang to read files.", mcp_servers=[swaparang])\n    result = await Runner.run(agent, "Summarise customers.xlsx")\n    print(result.final_output)`];
+          `from agents import Agent, Runner\nfrom agents.mcp import MCPServerStreamableHttp\n\nasync with MCPServerStreamableHttp(name="swaparang", params={"url": "${mcp}", "headers": {"Authorization": "Bearer ${K}"}}) as swaparang:\n    agent = Agent(name="analyst", instructions="Use Swaparang to read files.", mcp_servers=[swaparang])\n    result = await Runner.run(agent, "Summarise customers.xlsx")\n    print(result.final_output)`];
       case "langchain":
         return ["pip install langchain-openai langchain-mcp-adapters",
-          `from langchain_openai import ChatOpenAI\nfrom langchain_mcp_adapters.client import MultiServerMCPClient\n\nllm = ChatOpenAI(base_url="${O}/v1", api_key="${K}", model="default")\nclient = MultiServerMCPClient({"cloak": {"transport": "streamable_http", "url": "${mcp}", "headers": {"Authorization": "Bearer ${K}"}}})\ntools = await client.get_tools()`];
+          `from langchain_openai import ChatOpenAI\nfrom langchain_mcp_adapters.client import MultiServerMCPClient\n\nllm = ChatOpenAI(base_url="${O}/v1", api_key="${K}", model="default")\nclient = MultiServerMCPClient({"swaparang": {"transport": "streamable_http", "url": "${mcp}", "headers": {"Authorization": "Bearer ${K}"}}})\ntools = await client.get_tools()`];
       case "llamaindex":
         return ["pip install llama-index-llms-openai-like", `from llama_index.llms.openai_like import OpenAILike\n\nllm = OpenAILike(api_base="${O}/v1", api_key="${K}", model="default", is_chat_model=True)\nprint(llm.complete("Hello"))`];
       case "n8n":

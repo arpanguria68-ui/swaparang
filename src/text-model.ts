@@ -15,6 +15,7 @@
  * one needs allowRemote. If the model fails or times out, the rules still run (or the request is
  * refused when `required` is set).
  */
+import { withoutRequest } from "./names.js";
 import crypto from "node:crypto";
 import { SwaparangState } from "./cache.js";
 import { isLocalEndpoint } from "./column-model.js";
@@ -310,7 +311,7 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
         const { outside, numbers } = spans.length ? withoutWholes(text) : { outside: "", numbers: [] };
         for (const [i, sp] of spans.entries()) {
           if (i % 25 === 24) await breathe();
-          const s = sp.text.trim();
+          const s = conceptForLabel(sp.label) === "PersonName" && !sp.phrase ? withoutRequest(sp.text.trim()) : sp.text.trim();
           if (!usable(s, outside, numbers, state)) continue;
           if (!sp.phrase && AMOUNT.test(s)) continue; // the data owner's own hidden words still apply
           const concept = conceptForLabel(sp.label);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Swaparang Superharness — 3-Variant PII Pre-Router Workbench</title>
+  <title>Swaparang</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/theme.js"></script>
@@ -62,21 +62,21 @@
         </div>
         <div class="guide-grid">
           <article class="card guide-step"><span class="guide-n">1</span><h3>Playground: a message</h3>
-            <p>Open <a href="#playground">Playground</a>, type a message with a made-up name, phone or address (for example <em>"Remind Priya Sharma, +91 98765 43210, about Friday"</em>), pick a model and press <strong>Run</strong>.</p>
-            <p class="muted">You'll see exactly what the AI received (stand-ins only) and the reply with the real values restored.</p></article>
+            <p>Open <a href="#playground">Playground</a>, type a message with a made-up name, phone or address (for example <em>"Remind Priya Sharma, +91 98765 43210, about Friday"</em>) and press <strong>See what the AI sees</strong>.</p>
+            <p class="muted">You'll see the text with its stand-ins, and what each one replaced. Nothing is sent to an AI service.</p></article>
           <article class="card guide-step"><span class="guide-n">2</span><h3>Playground: your data</h3>
-            <p>Paste CSV or JSON, or upload a small spreadsheet, then ask a question about it. Each column is cloaked by its kind: names, emails, IDs, amounts.</p>
+            <p>Open <strong>Advanced</strong> in the Playground, paste CSV or JSON, or upload a small spreadsheet, then ask a question about it. Each column is hidden by its kind: names, emails, IDs, amounts.</p>
             <p class="muted">Try the sample data first: it is all made up.</p></article>
           <article class="card guide-step"><span class="guide-n">3</span><h3>Your own AI service</h3>
-            <p>Pick <strong>OpenAI-Compatible</strong> or <strong>Anthropic</strong> in the Playground and enter your service's https address, model and API key. Or use the server's local model, which needs no key.</p>
+            <p>Pick <strong>OpenAI-Compatible</strong> or <strong>Anthropic</strong> under Advanced in the Playground and enter your service's https address, model and API key. Or use the server's local model, which needs no key.</p>
             <p class="muted">Your key is sent with each request and never stored. Only public https services work for guests.</p></article>
           <article class="card guide-step"><span class="guide-n">4</span><h3>Hidden words</h3>
             <p>On <a href="#words">Hidden words</a>, list words to always hide (a project name, a client), always keep, or block. Try a message to see what the AI would get.</p></article>
           <article class="card guide-step"><span class="guide-n">5</span><h3>Guardrails</h3>
-            <p>On <a href="#guardrails">Guardrails</a>, add rules that block or redact a request before it leaves: keywords, patterns, secrets. Test them on the bench.</p>
+            <p>On <a href="#guardrails">Guardrails</a>, add rules that block a request, or remove parts of it, before it leaves: keywords, patterns, secrets. Test them on the bench.</p>
             <p class="muted">You start with the default rules; change them freely, it's your sandbox.</p></article>
           <article class="card guide-step"><span class="guide-n">6</span><h3>Documents in images</h3>
-            <p>In Guardrails, <strong>Documents in images</strong> shows what Swaparang does with a scan: ID cards are blocked, tax forms go as text only, statements are cloaked. Paste a document's text or upload a sample image to try.</p></article>
+            <p>In Guardrails, <strong>Documents in images</strong> shows what Swaparang does with a scan: ID cards are blocked, tax forms go as text only, statements are sent with details hidden. Paste a document's text or upload a sample image to try.</p></article>
         </div>
         <div class="card">
           <h3>What things cost</h3>
@@ -224,13 +224,13 @@
               <h2>Use Swaparang from any app</h2>
               <span id="gwPersistBadge" class="badge muted"></span>
             </div>
-            <div class="subtitle">Point any OpenAI-compatible app (OpenAI SDK, Cursor, Open WebUI, LibreChat, n8n…) at this endpoint with a Swaparang key. Messages and attached spreadsheets are cloaked here, sent on with the real key, and the reply comes back with the real values.</div>
+            <div class="subtitle">Point any OpenAI-compatible app (OpenAI SDK, Cursor, Open WebUI, LibreChat, n8n…) at this endpoint with a Swaparang key. Personal data in messages and attached spreadsheets is swapped for stand-ins here, and the reply comes back with the real values.</div>
             <label class="field-label">Endpoint (base URL)</label>
             <div class="gw-copy"><code id="gwBaseUrl">http://localhost:8787/v1</code><button class="btn small" data-copy="gwBaseUrl">Copy</button></div>
 
             <h3 class="gw-h">Connections: where requests really go</h3>
             <div id="gwConnList"></div>
-            <details class="guard-add" id="gwConnAdd">
+            <details class="guard-add as-btn" id="gwConnAdd">
               <summary>Add connection</summary>
               <div class="grid-2">
                 <div>
@@ -279,7 +279,7 @@
 
             <h3 class="gw-h">Swaparang keys: what your apps use</h3>
             <div id="gwKeyList"></div>
-            <details class="guard-add" id="gwKeyAdd">
+            <details class="guard-add as-btn" id="gwKeyAdd">
               <summary>Create key</summary>
               <div class="grid-2">
                 <div>
@@ -301,7 +301,7 @@
                   <input id="gwKeyQuota" type="number" min="0" placeholder="0 = unlimited" />
                 </div>
                 <div id="gwKeyImagesWrap" hidden>
-                  <label class="field-label"><input id="gwKeyImages" type="checkbox" /> Let images through (not cloaked)</label>
+                  <label class="field-label"><input id="gwKeyImages" type="checkbox" /> Let images through (nothing hidden)</label>
                 </div>
               </div>
               <div class="btn-row"><button id="gwKeyBtn" class="btn small primary">Create key</button></div>
@@ -317,8 +317,8 @@
               </div>
               <div class="btn-row"><button class="btn small primary">Save</button><button type="button" id="gwRouteCancel" class="btn small">Cancel</button></div>
             </form>
-            <h3 class="gw-h">Connect a harness</h3>
-            <label class="field-label" for="gwHarness">Harness, IDE, SDK or tool</label>
+            <h3 class="gw-h">Connect an app</h3>
+            <label class="field-label" for="gwHarness">App or tool</label>
             <select id="gwHarness"></select>
             <p id="gwHarnessNote" class="subtitle" style="margin:8px 0 4px;"></p>
             <div class="gw-copy" style="align-items:flex-start;"><pre id="gwHarnessSnippet" class="gw-snippet" style="flex:1;min-width:0;margin:0;"></pre><button class="btn small" data-copy="gwHarnessSnippet">Copy</button></div>
@@ -354,7 +354,7 @@
               <h2>Rules</h2>
               <span id="guardPersistBadge" class="badge muted">Rules: loading…</span>
             </div>
-            <div class="subtitle">Runs on the question and every data cell before cloaking, and on the reply after decoding. Block stops the request, redact replaces the match, warn only reports.</div>
+            <div class="subtitle">Rules check the question and every data cell before anything is hidden, and the reply after it is restored. Block stops the request. Remove takes the match out for good. Warn only reports it.</div>
             <h3 class="guard-section">Organisation rules</h3>
             <div id="guardOrgNote" class="guard-note" hidden></div>
             <div id="guardRuleList" class="guard-list"></div>
@@ -363,7 +363,7 @@
             <div class="guard-note">Apply to your own questions only, on top of the organisation rules. They can add checks, never remove one.</div>
             <div id="guardMineList" class="guard-list"></div>
 
-            <details class="guard-add">
+            <details class="guard-add as-btn">
               <summary>Add custom rule</summary>
               <div id="grTargetWrap" hidden>
                 <label class="field-label" for="grTarget">Add to</label>
@@ -385,7 +385,7 @@
                 <div>
                   <label class="field-label" for="grAction">Action</label>
                   <select id="grAction">
-                    <option value="redact">Redact</option>
+                    <option value="redact">Remove</option>
                     <option value="warn">Warn</option>
                     <option value="block">Block</option>
                   </select>
@@ -453,7 +453,7 @@
               <h2>Documents in images</h2>
               <span id="docBadge" class="badge muted">Loading…</span>
             </div>
-            <div class="subtitle">Swaparang reads the text in every image, works out what kind of document it is, then does what you choose here. Cloaking replaces text and covers faces: signatures and QR codes stay in the picture, which is why ID cards are blocked by default.</div>
+            <div class="subtitle">Swaparang reads the text in every image, works out what kind of document it is, then does what you choose here. Hiding swaps text for stand-ins and covers faces: signatures and QR codes stay in the picture, which is why ID cards are blocked by default.</div>
             <div id="docLockedNote" class="guard-note" hidden>Set by your admin. You can try a document below.</div>
             <div id="docRows"></div>
             <details class="guard-add">
@@ -561,7 +561,18 @@
         </div>
       </section>
 
-      <section class="view" data-view="playground" data-title="Playground" data-sub="Try the cloaking pipeline on your own data and prompts.">
+      <section class="view" data-view="playground" data-title="Playground" data-sub="See what an AI would receive from your own text.">
+        <form id="pgForm" class="card pg">
+          <label class="field-label" for="pgText">Your text</label>
+          <textarea id="pgText" rows="5" placeholder="Paste a message, an email or a note">Remind Priya Sharma about Friday's visit. Her number is +91 98765 43210 and her email is priya.sharma@acmecorp.in.</textarea>
+          <button id="pgBtn" class="btn primary" type="submit">See what the AI sees</button>
+          <div id="pgResult" aria-live="polite"></div>
+          <a class="btn small not-guest" href="#review" data-report="pgText">Report something missed</a>
+        </form>
+
+        <details id="pgAdvanced" class="guard-add as-btn">
+        <summary>Advanced</summary>
+        <p class="subtitle">Ask an AI about a table or file, use your own model, send traces, and check that every value comes back.</p>
         <nav class="variant-tabs" aria-label="RAG Variants">
           <button class="tab active" data-variant="v1">Variant 1: Local Retrieval + Prompt Swap</button>
           <button class="tab" data-variant="v2">Variant 2: Contextual + Hybrid Search</button>
@@ -571,27 +582,27 @@
           <div class="panel left-panel">
           <div class="card">
             <div class="card-head">
-              <h2>1. Data Ingestion (Excel / CSV / JSON / XML / SQL)</h2>
+              <h2>1. Your data</h2>
               <div class="btn-row">
-                <button id="loadSampleBtn" class="btn small">Customer + Orders Sample</button>
-                <button id="loadInventoryBtn" class="btn small">Inventory + Medical Sample</button>
+                <button id="loadSampleBtn" class="btn small">Sample: customers and orders</button>
+                <button id="loadInventoryBtn" class="btn small">Sample: stock and medical</button>
               </div>
             </div>
-            <label class="field-label" for="fileInput">Upload File (.xlsx, .xlsm, .csv, .tsv, .json, .xml, .sql, .docx, .txt)</label>
+            <label class="field-label" for="fileInput">Upload a file (.xlsx, .xlsm, .csv, .tsv, .json, .xml, .sql, .docx, .txt)</label>
             <input type="file" id="fileInput" accept=".xlsx,.xlsm,.csv,.tsv,.json,.jsonl,.ndjson,.xml,.sql,.docx,.docm,.txt,.md,.markdown,.log" />
             <div id="uploadStatusLabel" class="subtitle" style="margin: 4px 0 6px;"></div>
 
-            <label class="field-label" for="rawDataInput">Primary Sheet / Table Data</label>
+            <label class="field-label" for="rawDataInput">Or paste a table</label>
             <textarea id="rawDataInput" rows="7" placeholder="Paste CSV, JSON, XML, SQL INSERTs, or text..."></textarea>
 
             <div id="secondaryWrapper" class="secondary-box">
-              <label class="field-label" for="secondaryDataInput">Secondary Sheet / Table (for Variant 3 Cross-Sheet Joins)</label>
+              <label class="field-label" for="secondaryDataInput">Second table (joined to the first in Variant 3)</label>
               <textarea id="secondaryDataInput" rows="4" placeholder="Optional second sheet (e.g., Orders)..."></textarea>
             </div>
 
             <div class="grid-2" style="margin-top:6px;">
               <div>
-                <label class="field-label" for="batchSizeSelect" style="margin-top:2px;">Batch Size (rows/chunk for large XLSX/CSV)</label>
+                <label class="field-label" for="batchSizeSelect" style="margin-top:2px;">Rows per batch, for large files</label>
                 <select id="batchSizeSelect">
                   <option value="250">250 rows / batch</option>
                   <option value="500" selected>500 rows / batch (recommended)</option>
@@ -601,19 +612,19 @@
                 </select>
               </div>
               <div style="display:flex;align-items:flex-end;">
-                <button id="quickRoundtripBtn" class="btn small primary" style="width:100%;padding:7px 10px;">Run Batched Encode + Decode</button>
+                <button id="quickRoundtripBtn" class="btn small primary" style="width:100%;padding:7px 10px;">Hide and restore</button>
               </div>
             </div>
 
             <div class="btn-row">
-              <button id="exportCsvBtn" class="btn small">Download Cloaked CSV</button>
-              <button id="exportXlsxBtn" class="btn small">Download Cloaked XLSX</button>
-              <button id="exportPayloadBtn" class="btn small">Download Encoded Payload (.json)</button>
+              <button id="exportCsvBtn" class="btn small">Download with stand-ins (CSV)</button>
+              <button id="exportXlsxBtn" class="btn small">Download with stand-ins (Excel)</button>
+              <button id="exportPayloadBtn" class="btn small">Download to restore later (JSON)</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>2. Model &amp; Embedding Provider</h2>
+            <h2>2. AI model</h2>
             <div class="grid-2">
               <div>
                 <label class="field-label" for="providerSelect">Provider</label>
@@ -654,10 +665,10 @@
           </div>
 
           <div class="card">
-            <h2>3. Agent Observability (Langfuse &amp; LangSmith — Cloaked-Only)</h2>
+            <h2>3. Tracing (stand-ins only)</h2>
             <label class="field-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
               <input id="langfuseEnabledInput" type="checkbox" style="width:auto;" />
-              <span>Enable Langfuse Tracing (OTLP, zero real PII)</span>
+              <span>Send traces to Langfuse</span>
             </label>
             <div class="grid-2">
               <div>
@@ -678,7 +689,7 @@
 
             <label class="field-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
               <input id="langsmithEnabledInput" type="checkbox" style="width:auto;" />
-              <span>Enable LangSmith Tracing (zero real PII)</span>
+              <span>Send traces to LangSmith</span>
             </label>
             <div class="grid-2">
               <div>
@@ -697,10 +708,10 @@
           </div>
 
           <div class="card">
-            <h2>4. Chat Prompt (Cloaked Before Retrieval)</h2>
-            <textarea id="queryInput" aria-label="Chat prompt" rows="3">Summarize urgent KYC or escalated issues for Aarav Sharma and Priya Nair.</textarea>
+            <h2>4. Your question</h2>
+            <textarea id="queryInput" aria-label="Your question" rows="3">Summarize urgent KYC or escalated issues for Aarav Sharma and Priya Nair.</textarea>
             <div class="btn-row">
-              <button id="runBtn" class="btn primary">Run Active Variant Pipeline</button>
+              <button id="runBtn" class="btn primary">Ask the AI</button>
               <a class="btn small not-guest" href="#review" data-report="queryInput">Report a miss</a>
             </div>
           </div>
@@ -715,56 +726,56 @@
           </div>
 
           <div class="card">
-            <h3>Cloaked Query &amp; Pruned Context</h3>
-            <pre id="cloakedQueryBox" class="code-box">Run a prompt to inspect the cloaked query...</pre>
+            <h3>Your question, with stand-ins</h3>
+            <pre id="cloakedQueryBox" class="code-box">Ask a question to see it with stand-ins.</pre>
           </div>
 
           <div class="grid-2">
             <div class="card">
-              <h3>Outbound Wire Payload (Zero Real PII)</h3>
+              <h3>What the AI received</h3>
               <pre id="outboundBox" class="code-box tall"></pre>
             </div>
             <div class="card">
-              <h3>Final Restored Response vs Raw Cloaked Reply</h3>
+              <h3>The reply</h3>
               <div class="btn-row" style="margin-bottom: 6px;">
-                <label class="field-label" style="margin:0;">Restored Answer (Internal Format)</label>
-                <button id="downloadAnswerBtn" class="btn small">Download Answer (.txt)</button>
+                <label class="field-label" style="margin:0;">Restored, with real values</label>
+                <button id="downloadAnswerBtn" class="btn small">Download answer</button>
               </div>
               <pre id="restoredBox" class="code-box highlight"></pre>
-              <label class="field-label">Raw LLM Reply (Cloaked Tokens)</label>
+              <label class="field-label">As the AI wrote it, with stand-ins</label>
               <pre id="rawReplyBox" class="code-box"></pre>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="card">
-              <h3>Column Classifications &amp; Graph / Review Flags</h3>
+              <h3>What each column holds</h3>
               <pre id="columnsBox" class="code-box"></pre>
             </div>
             <div class="card">
-              <h3>Value-Free Audit Log &amp; Vault Inspector</h3>
+              <h3>Audit log (no real values)</h3>
               <pre id="auditBox" class="code-box"></pre>
             </div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3>Encode → Decode Visual Proof, Integrity Match &amp; Agent Spans</h3>
+              <h3>Check that everything is restored</h3>
               <div class="btn-row" style="margin-top:0;">
-                <button id="roundtripBtn" class="btn small primary">Run Encode + Decode Check</button>
-                <button id="exportDecodedXlsxBtn" class="btn small">Download Decoded XLSX</button>
-                <button id="exportDecodedCsvBtn" class="btn small">Download Decoded CSV</button>
-                <button id="exportProofBtn" class="btn small">Download Integrity Proof (.json)</button>
+                <button id="roundtripBtn" class="btn small primary">Run the check</button>
+                <button id="exportDecodedXlsxBtn" class="btn small">Download restored (Excel)</button>
+                <button id="exportDecodedCsvBtn" class="btn small">Download restored (CSV)</button>
+                <button id="exportProofBtn" class="btn small">Download proof (JSON)</button>
               </div>
             </div>
             <div class="grid-2" style="margin-bottom:6px;">
               <div>
-                <label class="field-label" for="decodePayloadFileInput">Decode Saved Encoded Payload (.json)</label>
+                <label class="field-label" for="decodePayloadFileInput">Restore a saved file (JSON)</label>
                 <input type="file" id="decodePayloadFileInput" accept=".json" />
               </div>
               <div>
-                <label class="field-label">Observability Status</label>
-                <div id="roundtripStatusLabel" class="subtitle" style="padding-top:6px;">Click "Run Encode + Decode Check" or "Run Batched Encode + Decode" to process large XLSX/CSV in batches.</div>
+                <label class="field-label">Progress</label>
+                <div id="roundtripStatusLabel" class="subtitle" style="padding-top:6px;">Press "Run the check", or "Hide and restore" for a large file.</div>
               </div>
             </div>
 
@@ -777,33 +788,33 @@
 
             <div id="integrityKpis" class="kpi-grid">
               <div class="kpi-card">
-                <div class="kpi-label">Cloaked Payload HMAC</div>
+                <div class="kpi-label">File with stand-ins: seal</div>
                 <div id="kpiPayloadHmac" class="kpi-val">-</div>
                 <div id="kpiPayloadSub" class="kpi-sub">Run check to verify</div>
               </div>
               <div class="kpi-card">
-                <div class="kpi-label">Before ↔ After SHA-256 Digest</div>
+                <div class="kpi-label">Before and after: fingerprint</div>
                 <div id="kpiSourceMatch" class="kpi-val">-</div>
-                <div id="kpiSourceSub" class="kpi-sub">Pre-encode vs post-decode hash</div>
+                <div id="kpiSourceSub" class="kpi-sub">Original against restored</div>
               </div>
               <div class="kpi-card">
-                <div class="kpi-label">Cell Fidelity &amp; Speed</div>
+                <div class="kpi-label">Cells and speed</div>
                 <div id="kpiFidelity" class="kpi-val">-</div>
                 <div id="kpiSpeedSub" class="kpi-sub">-</div>
               </div>
             </div>
 
-            <label class="field-label">Per-Column Regex &amp; Masking Breakdown</label>
+            <label class="field-label">How each column was hidden</label>
             <div class="table-wrap" style="max-height:180px;">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Column</th>
-                    <th>Concept</th>
-                    <th>Regex / Method</th>
-                    <th>Conf</th>
+                    <th>Kind</th>
+                    <th>Found by</th>
+                    <th>Sure</th>
                     <th>Handling</th>
-                    <th>Cloaked</th>
+                    <th>Hidden</th>
                     <th>Exact</th>
                     <th>One-Way</th>
                     <th>Mismatch</th>
@@ -816,10 +827,10 @@
             </div>
 
             <div class="card-head" style="margin-top:10px;margin-bottom:2px;">
-              <label class="field-label" style="margin:0;">Row-by-Row Visual Diff (Original → Cloaked → Decoded)</label>
+              <label class="field-label" style="margin:0;">Cell by cell</label>
               <label class="subtitle" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                 <input id="changedOnlyToggle" type="checkbox" checked style="width:auto;" />
-                <span>Show cloaked/changed cells only</span>
+                <span>Only cells that changed</span>
               </label>
             </div>
             <div class="table-wrap">
@@ -828,31 +839,32 @@
                   <tr>
                     <th>Row</th>
                     <th>Column</th>
-                    <th>Original (Pre-Encode)</th>
-                    <th>Cloaked (Encoded)</th>
-                    <th>Decoded (Post-Decode)</th>
+                    <th>Original</th>
+                    <th>Stand-in</th>
+                    <th>Restored</th>
                     <th>Integrity</th>
                   </tr>
                 </thead>
                 <tbody id="visualDiffBody">
-                  <tr><td colspan="6" style="color:var(--muted);">Run check to see Original vs Cloaked vs Decoded cells side-by-side.</td></tr>
+                  <tr><td colspan="6" style="color:var(--muted);">Run the check to compare them side by side.</td></tr>
                 </tbody>
               </table>
             </div>
 
-            <label class="field-label" style="margin-top:10px;">Raw Agent Spans (Langfuse / LangSmith) &amp; Proof JSON</label>
-            <pre id="observabilityBox" class="code-box">Encode/Decode diff, HMAC integrity verification, and Langfuse/LangSmith spans appear here...</pre>
+            <label class="field-label" style="margin-top:10px;">Trace and proof, as JSON</label>
+            <pre id="observabilityBox" class="code-box">Appears here after a check.</pre>
           </div>
           </div>
         </div>
+        </details>
       </section>
 
-      <section class="view" data-view="evaluation" data-title="Evaluation" data-sub="Value-free metrics from playground runs.">
+      <section class="view" data-view="evaluation" data-title="Evaluation" data-sub="How the Playground runs went. No personal values are kept.">
         <div class="card eval-card" id="evalDashboard">
           <div class="card-head">
             <div>
               <h3>Evaluation &amp; observability</h3>
-              <div class="subtitle" id="evalSubtitle">Value-free metrics per run. No real or synthetic values are stored.</div>
+              <div class="subtitle" id="evalSubtitle">Numbers only: no real values or stand-ins are stored.</div>
             </div>
             <div class="btn-row" style="margin-top:0;">
               <button id="refreshMetricsBtn" class="btn small">Refresh</button>
@@ -891,8 +903,8 @@
             </figure>
             <figure class="viz">
               <figcaption>
-                <span class="viz-title">Round-trip fidelity by column</span>
-                <span class="viz-sub">Last encode + decode check, cells</span>
+                <span class="viz-title">Restored correctly, by column</span>
+                <span class="viz-sub">Cells in the last check</span>
               </figcaption>
               <div class="viz-legend" id="fidelityLegend"></div>
               <div class="viz-plot" id="fidelityPlot"></div>
@@ -1013,7 +1025,7 @@
               <div class="subtitle">Admins manage users and the organisation guardrails. Users can add their own rules on top, never switch organisation rules off.</div>
               <div id="accessRequests" hidden></div>
               <div id="userList"></div>
-              <details class="guard-add" id="addUserBox">
+              <details class="guard-add as-btn" id="addUserBox">
                 <summary>Add user</summary>
                 <div class="grid-2">
                   <div>
@@ -1101,7 +1113,7 @@
               <span id="lsBadge" class="badge muted">LangSmith: off</span>
             </div>
             <p class="muted">Clearing removes the stand-ins remembered for your account. Replies still waiting on them can't be turned back.</p>
-            <button id="clearVaultBtn" class="btn danger" hidden>Clear Vault + Caches</button>
+            <button id="clearVaultBtn" class="btn danger" hidden>Clear my stand-ins</button>
             <div id="clearVaultStatus" class="guard-status" role="status"></div>
           </div>
         </div>
@@ -1140,6 +1152,7 @@
     </form>
   </div>
 
+  <script src="/ask.js"></script>
   <script src="/guest.js"></script>
   <script src="/app.js"></script>
   <script src="/connect.js"></script>

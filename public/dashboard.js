@@ -275,7 +275,7 @@
     const showOwner = d.scope === "everyone";
     const maxK = Math.max(1, ...d.byKey.map((k) => k.week));
     $("ovByKey").innerHTML = d.byKey.length
-      ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>Key</th>${showOwner ? "<th>User</th>" : ""}<th class="num">7 days</th><th></th><th class="num">Failed</th><th class="num">Cloaked</th><th class="num">Month</th><th>Last used</th></tr></thead><tbody>${d.byKey
+      ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>Key</th>${showOwner ? "<th>User</th>" : ""}<th class="num">7 days</th><th></th><th class="num">Failed</th><th class="num">Hidden</th><th class="num">Month</th><th>Last used</th></tr></thead><tbody>${d.byKey
           .map(
             (k) =>
               `<tr><td><div class="cell-main">${escapeHtml(k.name)}</div><div class="cell-sub"><code>${escapeHtml(k.prefix)}…</code></div></td>${showOwner ? `<td>${escapeHtml(k.owner)}</td>` : ""}<td class="num">${n(k.week)}</td><td class="share-cell">${share(k.week, maxK)}</td><td class="num${k.failed ? " bad-num" : ""}">${n(k.failed)}</td><td class="num">${n(k.values)}</td><td class="num">${n(k.month)}</td><td class="cell-sub">${escapeHtml(ago(k.lastUsedAt))}</td></tr>`
@@ -286,7 +286,7 @@
     if (d.byOwner) {
       const maxO = Math.max(1, ...d.byOwner.map((o) => o.week));
       $("ovByOwner").innerHTML = d.byOwner.length
-        ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>User</th><th class="num">Keys</th><th class="num">7 days</th><th></th><th class="num">Failed</th><th class="num">Cloaked</th></tr></thead><tbody>${d.byOwner
+        ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>User</th><th class="num">Keys</th><th class="num">7 days</th><th></th><th class="num">Failed</th><th class="num">Hidden</th></tr></thead><tbody>${d.byOwner
             .map((o) => `<tr><td>${escapeHtml(o.owner)}</td><td class="num">${n(o.keys)}</td><td class="num">${n(o.week)}</td><td class="share-cell">${share(o.week, maxO)}</td><td class="num${o.failed ? " bad-num" : ""}">${n(o.failed)}</td><td class="num">${n(o.values)}</td></tr>`)
             .join("")}</tbody></table></div>`
         : `<div class="viz-empty">No users with keys yet.</div>`;

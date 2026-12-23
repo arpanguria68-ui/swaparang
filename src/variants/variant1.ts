@@ -106,7 +106,7 @@ export async function runVariant1(
         ? "Exact byte-hash answer cache hit"
         : promptRes.cacheHit
         ? "Exact prompt prefix cache hit"
-        : "Fresh cloaked execution"
+        : "New request"
     },
     citations,
     residualFakeWarnings: residualWarnings,
