@@ -18,6 +18,8 @@
  *  - a judge model that is not on this machine or a private network sees the text with the other
  *    personal values swapped for stand-ins and the word itself masked to its shape ("Xxxxx 9999"),
  *    unless SWAPARANG_REVIEW_JUDGE_ALLOW_CLEAR=1
+ *  - an answered sentence is also kept as a training example with its personal values already swapped, in a
+ *    second encrypted file. That copy outlives the limit; undoing the answer or removing the item deletes it
  *  - exported training rows swap every personal value for a stand-in, the judged word too when it
  *    is personal, so the dataset can go to a training machine
  *  - image lines the OCR may have misread (src/ocr-review.ts) keep a crop of the real image: the OCR
@@ -131,6 +133,9 @@ const isKind = (k: unknown): k is ReviewKind => typeof k === "string" && (KINDS 
 export class ReviewQueue {
   private items: ReviewItem[] = [];
   private keys = new Set<string>();
+  private kept: TrainingExample[] = [];
+  private keptChanged = false;
+  private keeping: Promise<void> = Promise.resolve();
   private key: Buffer;
   private saveTimer?: ReturnType<typeof setTimeout>;
   readonly max: number;
@@ -164,17 +169,10 @@ export class ReviewQueue {
   }
 
   private load() {
-    const f = this.opts.filePath;
-    if (!f || !fs.existsSync(f)) return;
-    try {
-      const raw = JSON.parse(fs.readFileSync(f, "utf8"));
-      const d = crypto.createDecipheriv("aes-256-gcm", this.key, Buffer.from(raw.iv, "base64"));
-      d.setAuthTag(Buffer.from(raw.tag, "base64"));
-      const body = Buffer.concat([d.update(Buffer.from(raw.body, "base64")), d.final()]).toString("utf8");
-      this.items = (JSON.parse(body) as ReviewItem[]).filter((i) => i && typeof i.span === "string");
-    } catch (e) {
-      throw new Error(`Could not read review queue ${f}: ${(e as Error).message}`);
-    }
+    const items = this.read<ReviewItem[]>(this.opts.filePath);
+    if (items) this.items = items.filter((i) => i && typeof i.span === "string");
+    const kept = this.read<TrainingExample[]>(this.examplesPath);
+    if (kept) this.kept = kept.filter((k) => k && typeof k.state === "string" && typeof k.shown === "string");
     for (const i of this.items) this.keys.add(keyOf(i));
     this.prune();
   }
@@ -183,11 +181,33 @@ export class ReviewQueue {
   flush() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    const f = this.opts.filePath;
+    this.write(this.opts.filePath, this.items);
+    if (this.keptChanged) this.write(this.examplesPath, this.kept);
+    this.keptChanged = false;
+  }
+
+  /** its own file, so that an older version of Swaparang can still open the queue */
+  private get examplesPath() {
+    return this.opts.filePath && path.join(path.dirname(this.opts.filePath), "review-examples.enc");
+  }
+
+  private read<T>(f: string | undefined): T | undefined {
+    if (!f || !fs.existsSync(f)) return undefined;
+    try {
+      const raw = JSON.parse(fs.readFileSync(f, "utf8"));
+      const d = crypto.createDecipheriv("aes-256-gcm", this.key, Buffer.from(raw.iv, "base64"));
+      d.setAuthTag(Buffer.from(raw.tag, "base64"));
+      return JSON.parse(Buffer.concat([d.update(Buffer.from(raw.body, "base64")), d.final()]).toString("utf8")) as T;
+    } catch (e) {
+      throw new Error(`Could not read review queue ${f}: ${(e as Error).message}`);
+    }
+  }
+
+  private write(f: string | undefined, data: unknown) {
     if (!f) return;
     const iv = crypto.randomBytes(12);
     const c = crypto.createCipheriv("aes-256-gcm", this.key, iv);
-    const body = Buffer.concat([c.update(JSON.stringify(this.items), "utf8"), c.final()]);
+    const body = Buffer.concat([c.update(JSON.stringify(data), "utf8"), c.final()]);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     const tmp = `${f}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ v: 1, alg: "aes-256-gcm", iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), body: body.toString("base64") }), { mode: 0o600 });
@@ -305,7 +325,10 @@ export class ReviewQueue {
   /** The same word may have been answered in other sentences too: forgotten means all of them */
   private forget(span: string) {
     const s = span.trim().toLowerCase();
-    for (const i of this.items) if (i.label?.personal && i.span.trim().toLowerCase() === s) delete i.label;
+    for (const i of this.items) if (i.label?.personal && i.span.trim().toLowerCase() === s) {
+      delete i.label;
+      this.dropKept((k) => k.id === i.id);
+    }
     this.prune();
   }
 
@@ -348,6 +371,7 @@ export class ReviewQueue {
     if (!i) throw new Error("No such item.");
     delete i.label;
     delete i.fix;
+    this.dropKept((k) => k.id === id);
     this.forget(i.span);
     this.changed();
     return i;
@@ -364,10 +388,67 @@ export class ReviewQueue {
     const before = this.items.length;
     const gone = this.get(id);
     if (gone && isRemembered(gone)) this.forget(gone.span);
+    this.dropKept((k) => k.id === id);
     this.items = this.items.filter((i) => i.id !== id);
     this.keys = new Set(this.items.map(keyOf));
     if (this.items.length !== before) this.changed();
     return this.items.length !== before;
+  }
+
+  private dropKept(which: (k: TrainingExample) => boolean): number {
+    const before = this.kept.length;
+    this.kept = this.kept.filter((k) => !which(k));
+    if (this.kept.length === before) return 0;
+    this.keptChanged = true;
+    this.changed();
+    return before - this.kept.length;
+  }
+
+  /** delete the examples whose sentence has already left the queue (the others go with Undo or Remove) */
+  clearOlder(): number {
+    const live = new Set(this.items.filter((i) => i.context).map((i) => i.id));
+    return this.dropKept((k) => !live.has(k.id));
+  }
+
+  /**
+   * Keep every sentence a person answered as an example with stand-ins, while its real text is still here.
+   * One that can't be made clean is not kept. One run at a time.
+   */
+  keepExamples(): Promise<void> {
+    return (this.keeping = this.keeping.catch(() => undefined).then(() => this.keepNow()));
+  }
+
+  private async keepNow() {
+    this.prune();
+    const known = knownPersonal(this.items);
+    const same = (k: TrainingExample, l: ReviewLabel | undefined) => !!l && k.personal === l.personal && k.kind === l.kind;
+    const byId = new Map(this.kept.map((k) => [k.id, k]));
+    for (const i of [...this.items]) {
+      const label = i.label;
+      const old = byId.get(i.id);
+      if (old && same(old, label) && !leaks(old, known)) continue;
+      if (old) this.dropKept((k) => k.id === i.id);
+      if (!label || !i.context) continue;
+      const made = await makeExample(i, label, known);
+      // undone, removed or answered again while it was being made: leave it to the next run
+      if (!made || this.get(i.id)?.label !== label) continue;
+      const key = crypto.createHmac("sha256", this.key).update(dedupKey(i.span, i.context)).digest("base64url");
+      // the same sentence answered again months later replaces the earlier example
+      this.dropKept((k) => k.key === key);
+      this.kept.push({ ...made, key });
+      if (this.kept.length > MAX_EXAMPLES) this.kept.splice(0, this.kept.length - MAX_EXAMPLES);
+      this.keptChanged = true;
+      this.changed();
+    }
+    // a name answered personal later may stand in an older sentence whose original is gone
+    const here = new Set(this.items.map((i) => i.id));
+    this.dropKept((k) => !here.has(k.id) && leaks(k, known));
+  }
+
+  /** the cleaned dataset: what is in the queue now, and the examples kept from before */
+  async training(opts?: { judged?: boolean }): Promise<TrainingSet> {
+    await this.keepExamples();
+    return trainingSet(this.list(), { ...opts, kept: this.kept });
   }
 }
 
@@ -537,6 +618,8 @@ export interface TrainingSet {
     rows: number;
     train: number;
     val: number;
+    /** examples whose sentence has already left the queue */
+    older: number;
     /** words left out because a real name was still in the text after swapping */
     heldBack: string[];
     /** words answered both ways: fine if the sentences differ, worth a look */
@@ -558,72 +641,123 @@ function besideName(context: string, span: string): string[] {
   return [...new Set([...`${before} ${after}`.split(/\s+/), ...lower])].filter((w) => w && !isNameStopword(w));
 }
 
-/** The answered words as a cleaned dataset (the queue already holds each word and sentence once) */
-export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean }): Promise<TrainingSet> {
-  const train: TrainingRow[] = [];
-  const val: TrainingRow[] = [];
-  const all: TrainingRow[] = [];
-  const answers = new Map<string, Set<boolean>>();
-  const heldBack: string[] = [];
-  let words = 0;
-  let personal = 0;
-  let judgeOnly = 0;
+/** An answered sentence with its personal values swapped: safe to keep after the original is gone */
+export interface TrainingExample {
+  /** the queue item it came from */
+  id: string;
+  /** the sentence's fingerprint (keyed), so that the same one is kept once */
+  key?: string;
+  state: string;
+  /** the word as it stands in `state`: a stand-in when personal */
+  shown: string;
+  personal: boolean;
+  kind?: ReviewKind;
+  /** in the check file, not the training file */
+  val: boolean;
+  /** made-up words in `state` */
+  fakes: string[];
+}
+
+// ponytail: the whole file is rewritten at each answer, fine at this size; append-only if it ever has to grow
+const MAX_EXAMPLES = 10_000;
+
+const wordsOf = (t: string): string[] => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** A word answered personal (perhaps after the example was made) still stands in it */
+function leaks(k: TrainingExample, known: KnownPersonal[]): boolean {
+  const mine = new Set([...k.fakes, ...(k.personal ? [] : wordsOf(k.shown))]);
+  const words = wordsOf(k.state);
+  const left = new Set(words.filter((w) => !mine.has(w)));
+  const text = ` ${words.join(" ")} `;
+  return known.some((p) => {
+    const parts = wordsOf(p.span);
+    if (!parts.some((w) => left.has(w))) return false;
+    // any part of a person's name counts; of an address or a firm only the whole ("Road", "Bank" are everywhere)
+    if ((p.kind ?? "PERSON") === "PERSON" && parts.some((w) => w.length > 2 && left.has(w) && !isNameStopword(w) && !isAlsoWord(w))) return true;
+    return text.includes(` ${parts.join(" ")} `);
+  });
+}
+
+/** The answered sentence with stand-ins, or undefined when a real name can't be got out of it */
+async function makeExample(item: ReviewItem, ans: ReviewLabel, known: KnownPersonal[]): Promise<TrainingExample | undefined> {
+  const person = (ans.kind ?? "PERSON") === "PERSON";
+  const beside = ans.personal && person ? besideName(item.context, item.span) : [];
+  // only names from this sentence: a stand-in may well match someone else's name further down the queue
+  const here = known.map((k) => k.span).filter((s) => item.context.includes(s));
+  const real = [...detectPersonNames(item.context).map((h) => h.match), ...here, ...beside, ...(ans.personal ? [item.span] : [])];
+  const own = new Set(ans.personal ? [] : item.span.toLowerCase().split(/\s+/));
+  const original = new Set(wordsOf(item.context));
+  let shown = item.span;
+  // a made-up name may simply match a real one: try other stand-ins before giving up
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const state = await safeContext(item, (scratch) => {
+      for (const w of beside) encodeValue(w, "PersonName", scratch);
+      if (!ans.personal) return item.span;
+      const fake = encodeValue(item.span, conceptForLabel(ans.kind ?? "PERSON"), scratch);
+      shown = fake && fake !== item.span ? likeOriginal(fake, item.span, ans.kind) : shapeOf(item.span);
+      // a lone first name or surname is replaced by one word, not a full name
+      if (person && !/\s/.test(item.span.trim())) shown = shown.split(" ")[0];
+      return shown;
+    }, known);
+    // no part of a name seen in the original may be left, apart from a word judged not personal
+    const left = new Set(wordsOf(state));
+    if (real.some((r) => r.toLowerCase().split(/\s+/).some((t) => t.length > 2 && !own.has(t) && !isNameStopword(t) && left.has(t)))) continue;
+    // split by word, so the check file holds words the training file never saw
+    const val = crypto.createHash("sha256").update(item.span.trim().toLowerCase()).digest()[0] % 10 === 0;
+    return { id: item.id, state, shown, personal: ans.personal, ...(ans.kind ? { kind: ans.kind } : {}), val, fakes: [...left].filter((w) => !original.has(w)) };
+  }
+  return undefined;
+}
+
+/** An example in the decision model's prompt layout. Made at export, so a new layout needs no new answers */
+function rowsOf(k: TrainingExample): TrainingRow[] {
+  const row = (q: string, options: string[], letter: string): TrainingRow => ({
+    messages: [
+      { role: "system", content: SYSTEM_LETTER },
+      { role: "user", content: decisionPrompt(k.state, q, options) },
+      { role: "assistant", content: letter }
+    ]
+  });
+  const kind = k.personal && k.kind ? KIND_LABELS.indexOf(k.kind) : -1;
+  return [row(PERSONAL_QUESTION(k.shown), PERSONAL_OPTIONS, k.personal ? "B" : "A"), ...(kind >= 0 ? [row(KIND_QUESTION(k.shown), KIND_OPTIONS, LETTERS[kind])] : [])];
+}
+
+/** The answered words as a cleaned dataset, with the examples `kept` from sentences that have expired */
+export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean; kept?: TrainingExample[] }): Promise<TrainingSet> {
   const known = knownPersonal(items);
+  const kept = new Map((opts?.kept ?? []).map((k) => [k.id, k]));
+  const examples: TrainingExample[] = [];
+  const answers = new Map<string, Set<boolean>>();
+  const answered = (word: string, personal: boolean) => answers.set(word.trim().toLowerCase(), (answers.get(word.trim().toLowerCase()) ?? new Set()).add(personal));
+  const heldBack: string[] = [];
+  let judgeOnly = 0;
   for (const item of items) {
     const ans = item.label ?? (opts?.judged === false ? undefined : item.judge);
-    if (!ans || !item.context) continue; // a remembered word whose sentence has expired teaches nothing
-    let shown = item.span;
-    let state = "";
-    let clean = false;
-    const beside = ans.personal && (ans.kind ?? "PERSON") === "PERSON" ? besideName(item.context, item.span) : [];
-    const row = (q: string, options: string[], letter: string): TrainingRow => ({
-      messages: [
-        { role: "system", content: SYSTEM_LETTER },
-        { role: "user", content: decisionPrompt(state, q, options) },
-        { role: "assistant", content: letter }
-      ]
-    });
-    for (let attempt = 0; attempt < 4; attempt++) {
-      state = await safeContext(item, (scratch) => {
-        for (const w of beside) encodeValue(w, "PersonName", scratch);
-        if (!ans.personal) return item.span;
-        const fake = encodeValue(item.span, conceptForLabel(ans.kind ?? "PERSON"), scratch);
-        shown = fake && fake !== item.span ? likeOriginal(fake, item.span, ans.kind) : shapeOf(item.span);
-        // a lone first name or surname is replaced by one word, not a full name
-        if ((ans.kind ?? "PERSON") === "PERSON" && !/\s/.test(item.span.trim())) shown = shown.split(" ")[0];
-        return shown;
-      }, known);
-      // last check: no part of a name seen in the original may be left, apart from a word judged not personal
-      // only names from this sentence: a stand-in may well match someone else's name further down the queue
-      const here = known.map((k) => k.span).filter((s) => item.context.includes(s));
-      const real = [...detectPersonNames(item.context).map((h) => h.match), ...here, ...beside, ...(ans.personal ? [item.span] : [])];
-      const own = new Set(ans.personal ? [] : item.span.toLowerCase().split(/\s+/));
-      const left = new Set(state.toLowerCase().split(/[^\p{L}\p{N}]+/u));
-      if (real.some((r) => r.toLowerCase().split(/\s+/).some((t) => t.length > 2 && !own.has(t) && !isNameStopword(t) && left.has(t)))) {
-        continue; // try other stand-ins: a made-up name may simply match a real one
-      }
-      clean = true;
-      break;
+    if (!ans) continue;
+    if (!item.context) {
+      if (item.source !== "ocr") answered(item.span, ans.personal);
+      continue; // the sentence has expired: its example, if any, is among the kept ones
     }
-    if (!clean) {
+    const made = (item.label && kept.get(item.id)) || (await makeExample(item, ans, known));
+    kept.delete(item.id);
+    if (!made) {
       heldBack.push(item.span);
       continue;
     }
-    const made = [row(PERSONAL_QUESTION(shown), PERSONAL_OPTIONS, ans.personal ? "B" : "A")];
-    if (ans.personal && ans.kind) {
-      const k = KIND_LABELS.indexOf(ans.kind);
-      if (k >= 0) made.push(row(KIND_QUESTION(shown), KIND_OPTIONS, LETTERS[k]));
-    }
-    const word = item.span.trim().toLowerCase();
-    answers.set(word, (answers.get(word) ?? new Set()).add(ans.personal));
-    words++;
-    if (ans.personal) personal++;
+    answered(item.span, ans.personal);
     if (!item.label) judgeOnly++;
-    all.push(...made);
-    // split by word, so the check file holds words the training file never saw
-    (crypto.createHash("sha256").update(word).digest()[0] % 10 === 0 ? val : train).push(...made);
+    examples.push(made);
   }
+  for (const k of kept.values()) {
+    if (!k.personal) answered(k.shown, false);
+    examples.push(k);
+  }
+  const words = examples.length;
+  const personal = examples.filter((k) => k.personal).length;
   const notPersonal = words - personal;
+  const all = examples.flatMap(rowsOf);
+  const train = examples.filter((k) => !k.val).flatMap(rowsOf);
+  const val = examples.filter((k) => k.val).flatMap(rowsOf);
   return {
     all,
     train,
@@ -636,6 +770,7 @@ export async function trainingSet(items: ReviewItem[], opts?: { judged?: boolean
       rows: all.length,
       train: train.length,
       val: val.length,
+      older: kept.size,
       heldBack,
       conflicts: [...answers].filter(([, a]) => a.size > 1).map(([w]) => w),
       ready: words >= TRAIN_MIN_WORDS && Math.min(personal, notPersonal) >= TRAIN_MIN_EACH,
