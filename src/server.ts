@@ -778,6 +778,13 @@ export function createApp(opts?: {
         const decision = decideSignIn(identity, signup, { existing: !!person, invited: inviteMatches(readCookie(req.headers.cookie, INVITE_COOKIE), signup), approved: !!person?.email });
         if (!decision.allowed) {
           res.setHeader("Set-Cookie", clear);
+          // Someone new with a verified address: their sign-in becomes a request for access. Someone who already has
+          // an account was taken off the list, and approving them again wouldn't work.
+          const asks = !known && !!identity.email && signup.mode !== "closed" && accessRequests;
+          if (asks && asks.add({ email: identity.email, note: `Pressed "${p.label}", so this address is confirmed.` }, req.ip ?? "unknown") === "ok") {
+            const next = emailInvites ? `You'll get an email at ${identity.email} when it's approved.` : `The owner of this service will see ${identity.email}.`;
+            return ssoPage(202, res, "Your request was sent", `You don't have an account here yet, so we've asked for one. ${next} If you were already invited, sign in with the address your invite was sent to.`);
+          }
           return ssoPage(403, res, "Not allowed", decision.reason);
         }
         if (invited) userStore.joinInvited(invited, identity);
