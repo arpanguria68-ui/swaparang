@@ -10956,3 +10956,21 @@ test("221. Names: the verb that opens a request isn't part of the name, and a re
   assert.deepEqual(found("Assign Quorvex Sharma to it."), ["Quorvex Sharma"]); // a first name on no list
   assert.deepEqual(found("Pay Sharma today."), ["Pay Sharma"]); // too short to be sure: all of it stays hidden
 });
+
+test("223. page start: who signed in is announced only once every script on the page has loaded", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const source = readFileSync("public/app.js", "utf8").match(/async function initAuth\(\) \{[\s\S]*?\r?\n\}/)![0];
+  for (const who of ["user", "guest"]) {
+    const page = new EventTarget() as EventTarget & { readyState: string };
+    page.readyState = "loading";
+    const seen: string[] = [];
+    const window = { AUTH_ME: Promise.resolve(who === "user" ? { user: { role: "admin" } } : { guest: {} }), enterGuestMode: () => seen.push("guest") };
+    const done = runInNewContext(`${source}; initAuth()`, { document: page, window, AUTH: {}, renderAccount: () => seen.push("user"), loadGateway: () => {}, showAuth: () => seen.push("sign-in form") });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(seen, [], "the answer is here, the later scripts are not");
+    page.dispatchEvent(new Event("DOMContentLoaded"));
+    await done;
+    assert.deepEqual(seen, [who]);
+  }
+});

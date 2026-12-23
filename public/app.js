@@ -2730,6 +2730,8 @@ async function initAuth() {
   try {
     // guest.js asked once for this page load (opening a guest sandbox when signed out)
     const data = await (window.AUTH_ME || fetch("/api/auth/me").then((r) => r.json()));
+    // the scripts after this one listen for who signed in: a quick answer must not come before they have loaded
+    if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
     const providers = data.providers || (data.sso ? [{ id: "oidc", label: data.sso.label, start: "/api/auth/oidc/start" }] : []);
     if (providers.length) {
       // an invite link (?invite=...) is passed on to the provider sign-in, for invite-only sign-up
