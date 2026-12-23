@@ -4311,7 +4311,7 @@ test("77. Review queue: image lines the OCR may have misread are kept as crops, 
       return boxes.map((_, k) => Buffer.from(`png${k}`).toString("base64"));
     }
   };
-  const wrapped = withMisreadCapture(client, q);
+  const wrapped = withMisreadCapture(client, q, {}, async () => ({ action: "cloak", document: { type: "invoice", label: "Invoice", confidence: 0.9 }, unsure: false }) as never);
   const r = await wrapped.read(Buffer.from("img"));
   assert.equal(r.lines.length, 4);
   await new Promise((res) => setTimeout(res, 20));
@@ -10572,6 +10572,94 @@ test("213. a new decision model is tested beside the one in use, switched to onl
     assert.match((await m.list()).failed ?? "", /new\.gguf: /);
   } finally {
     servers.forEach((s) => (s.closeAllConnections(), s.close()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("214. image lines: none from an ID card, saved versions without personal data, pictures deleted on time", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const JSZip = (await import("jszip")).default;
+  const { ReviewQueue, ocrRows } = await import("../src/review-queue.js");
+  const { withMisreadCapture } = await import("../src/ocr-review.js");
+  const { documentGate, DEFAULT_DOC_POLICY } = await import("../src/documents.js");
+  const { ImageDatasets } = await import("../src/image-datasets.js");
+  const wait = () => new Promise((go) => setTimeout(go, 30));
+
+  // the lines of a card never reach the queue, also where the admin lets cards through, or when the check fails
+  let texts: string[] = [];
+  let crops = 0;
+  const client = {
+    read: async () => ({ width: 400, height: 300, engine: "mirage", lines: texts.map((text, k) => ({ text, score: 0.2, box: [0, k * 30, 300, k * 30 + 20] as [number, number, number, number] })) }),
+    render: async (b: Buffer) => b,
+    crop: async (_i: Buffer, boxes: unknown[]) => boxes.map(() => Buffer.from(`png${++crops}`).toString("base64"))
+  };
+  const card = ["Government of India", "Unique Identification Authority of India", "Rohit Verma", "DOB: 12/04/1990", "MALE", "2345 6789 0124", "Aadhaar"];
+  const lets = { ...DEFAULT_DOC_POLICY, actions: { ...DEFAULT_DOC_POLICY.actions, aadhaar: "cloak" as const } };
+  const q = new ReviewQueue();
+  for (const gate of [documentGate(() => DEFAULT_DOC_POLICY), documentGate(() => lets), async () => Promise.reject(new Error("down"))]) {
+    texts = card;
+    await withMisreadCapture(client, q, {}, gate as never).read(Buffer.from("card"));
+    await wait();
+    assert.equal(q.list().length, 0);
+  }
+  assert.equal(crops, 0, "not even cut out");
+  texts = ["Weekly stock report", "Cement bags left", "Paint tins left"];
+  await withMisreadCapture(client, q, {}, documentGate(() => DEFAULT_DOC_POLICY)).read(Buffer.from("report"));
+  await wait();
+  assert.equal(q.list().length, 3);
+  assert.ok(q.list().every((i) => i.ocr?.checked));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "images-"));
+  try {
+    const file = path.join(dir, "review-queue.enc");
+    const queue = new ReviewQueue({ filePath: file });
+    const names = async (t: string) => (t.includes("pintu") ? ["pintu"] : []);
+    const sets = new ImageDatasets(queue, path.join(dir, "datasets"), names);
+    await assert.rejects(sets.make(), /Correct an image line first/);
+    const add = (read: string, text: string, checked = true, why: "low-score" | "no-label" = "low-score") => {
+      const i = queue.addOcr({ read, crop: Buffer.from(`png ${read}`).toString("base64"), engine: "mirage", why, score: 0.2, checked })!;
+      queue.setFix(i.id, text, "a");
+    };
+    add("old line", "old line", false);
+    assert.equal(ocrRows(queue.list()).length, 0, "a line from before the check is not exported");
+    await assert.rejects(sets.make(), /Correct an image line first/);
+    add("paid by pintu", "paid by pintu");
+    add("ravi@shop.test", "ravi@shop.test");
+    add("48213", "48213", true, "no-label");
+    await assert.rejects(sets.make(), /personal data in it/);
+    for (let k = 0; k < 30; k++) add(`cement 1ot ${"abcdefghijklmnopqrstuvwxyzABCD"[k]}`, `cement lot ${"abcdefghijklmnopqrstuvwxyzABCD"[k]}`);
+    add("Paint tins left", "Paint tins left");
+
+    const v = await sets.make({ by: "admin" });
+    assert.deepEqual([v.version, v.lines, v.leftOut.personal, v.readRight, v.train + v.check], [1, 31, 3, 1, 31]);
+    const zip = await JSZip.loadAsync((await sets.zip(1))!);
+    const rows = async (f: string) => (await zip.file(f)!.async("string")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { image: string; text: string; read: string });
+    const [train, check] = [await rows("train.jsonl"), await rows("check.jsonl")];
+    assert.deepEqual([train.length, check.length], [v.train, v.check]);
+    assert.ok(check.length > 0 && !check.some((c) => train.some((t) => t.text.toLowerCase() === c.text.toLowerCase())));
+    for (const r of [...train, ...check]) assert.equal((await zip.file(r.image)!.async("string")), `png ${r.read}`);
+    assert.ok(!JSON.stringify([train, check]).match(/pintu|ravi|48213|old line/));
+    await assert.rejects(sets.make(), /Nothing has changed since version 1/);
+    const all = await sets.make({ withPersonal: true });
+    assert.deepEqual([all.version, all.lines, all.withPersonal], [2, 34, true]);
+
+    // encrypted on disk; the pictures go when their time is over, the record stays
+    const f1 = path.join(dir, "datasets", "images-v1.enc");
+    assert.ok(!fs.readFileSync(f1, "utf8").includes("cement"));
+    queue.flush();
+    const again = new ImageDatasets(new ReviewQueue({ filePath: file }), path.join(dir, "datasets"));
+    again.expire(Date.now() + 29 * 86_400_000);
+    assert.ok(fs.existsSync(f1));
+    again.expire(Date.now() + 31 * 86_400_000);
+    assert.ok(!fs.existsSync(f1));
+    assert.equal(await again.zip(1), undefined);
+    assert.deepEqual(again.state().versions.map((x) => [x.version, x.gone, x.lines]), [[2, true, 34], [1, true, 31]]);
+    assert.ok(again.remove(2) && !again.remove(2));
+    assert.equal(again.state().next, 3, "a number is not used twice");
+    assert.equal(again.state().unchecked, 1);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

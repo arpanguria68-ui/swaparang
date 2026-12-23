@@ -10,7 +10,8 @@
  *  - it is only a long number: the label next to it was lost or misread
  * At most a few lines an image, cut out after the reply is on its way (never slows a request).
  */
-import { bareNumber, type OcrClient, type OcrLine } from "./image-cloak.js";
+import { isCard, type DocumentGate } from "./documents.js";
+import { bareNumber, documentText, mergeRows, type OcrClient, type OcrLine } from "./image-cloak.js";
 import type { OcrWhy, ReviewQueue } from "./review-queue.js";
 
 export const DEFAULT_CUTOFF: Record<string, number> = { mirage: 0.3, rapid: 0.85 };
@@ -35,15 +36,23 @@ export function misreadSuspects(lines: OcrLine[], engine = "mirage", opts: Misre
   return out.sort((a, b) => a.rank - b.rank).slice(0, opts.perImage ?? 3).map(({ line, why }) => ({ line, why }));
 }
 
-/** the OCR client, with doubtful lines sent to the review queue as they are read */
-export function withMisreadCapture(client: OcrClient, queue: ReviewQueue, opts: MisreadOptions = {}): OcrClient {
+/**
+ * The OCR client, with doubtful lines sent to the review queue as they are read. `documents` is the check
+ * that decides whether an image may be sent: nothing is kept of one it refuses, of an ID card or cheque
+ * even where the admin lets those through, or when it gives no answer.
+ */
+export function withMisreadCapture(client: OcrClient, queue: ReviewQueue, opts: MisreadOptions = {}, documents?: DocumentGate): OcrClient {
   if (!client.crop) return client;
   const capture = async (image: Buffer, lines: OcrLine[], engine: string, turn?: number) => {
     const picks = misreadSuspects(lines, engine, opts);
     if (!picks.length) return;
+    if (documents) {
+      const d = await documents(documentText(mergeRows(lines)));
+      if (d.action === "block" || isCard(d)) return;
+    }
     const crops = await client.crop!(image, picks.map((p) => p.line.box), turn);
     picks.forEach((p, k) => {
-      if (crops[k]) queue.addOcr({ read: p.line.text, crop: crops[k], engine, score: p.line.score, why: p.why, alt: p.line.alt });
+      if (crops[k]) queue.addOcr({ read: p.line.text, crop: crops[k], engine, score: p.line.score, why: p.why, alt: p.line.alt, checked: !!documents });
     });
   };
   return {

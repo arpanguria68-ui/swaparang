@@ -100,6 +100,8 @@ export interface ReviewItem {
 export type OcrWhy = "low-score" | "two-readings" | "no-label";
 export interface OcrCapture {
   /** the line cut from the image, base64 PNG */
+  /** its image passed the ID card check: only such lines are asked about and trained on */
+  checked?: true;
   crop: string;
   engine: string;
   score?: number;
@@ -311,13 +313,13 @@ export class ReviewQueue {
   }
 
   /** an image line the OCR may have misread (see src/ocr-review.ts) */
-  addOcr(input: { read: string; crop: string; engine: string; score?: number; why: OcrWhy; alt?: string }): ReviewItem | undefined {
+  addOcr(input: { read: string; crop: string; engine: string; score?: number; why: OcrWhy; alt?: string; checked?: boolean }): ReviewItem | undefined {
     if (!input.crop) return undefined;
     return this.add({
       source: "ocr",
       span: input.read,
       context: "",
-      ocr: { crop: input.crop, engine: input.engine, why: input.why, ...(typeof input.score === "number" ? { score: round(input.score) } : {}), ...(input.alt ? { alt: input.alt } : {}) }
+      ocr: { crop: input.crop, engine: input.engine, why: input.why, ...(typeof input.score === "number" ? { score: round(input.score) } : {}), ...(input.alt ? { alt: input.alt } : {}), ...(input.checked ? { checked: true as const } : {}) }
     });
   }
 
@@ -914,7 +916,7 @@ export interface OcrRow {
  */
 export function ocrRows(items: ReviewItem[]): OcrRow[] {
   return items
-    .filter((i) => i.source === "ocr" && i.ocr && i.fix)
+    .filter((i) => i.source === "ocr" && i.ocr?.checked && i.fix)
     .map((i) => ({ image: `data:image/png;base64,${i.ocr!.crop}`, text: i.fix!.text, read: i.span, engine: i.ocr!.engine, why: i.ocr!.why }));
 }
 
