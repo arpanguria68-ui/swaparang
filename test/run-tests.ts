@@ -10673,8 +10673,8 @@ test("215. An invited person can come in with the provider account for the invit
   const seed = new UserStore(usersPath);
   const admin = seed.create({ username: "boss", password: "local-test-only-1", role: "admin" });
   const fresh = seed.invite("Asha@shop.test", 100);
-  const withPassword = seed.invite("ravi@gmail.com", 100);
-  seed.acceptInvite(withPassword.code, "chosen-by-ravi-1");
+  const ravi = seed.invite("ravi@gmail.com", 100);
+  seed.acceptInvite(ravi.code, "chosen-by-ravi-1");
   const stepped = seed.invite("meena@gmail.com", 100);
   seed.acceptInvite(stepped.code, "chosen-by-meena-1");
   seed.setTwoStep(stepped.id, { secretEnc: "x", lastStep: 0, recovery: [] });
@@ -10720,8 +10720,8 @@ test("215. An invited person can come in with the provider account for the invit
     as("s-ravi", "ravi@gmail.com", false);
     assert.match((await signIn()).text, /already has a Swaparang account/);
     as("s-ravi", "ravi@gmail.com", true);
-    assert.equal((await signIn()).id, withPassword.id);
-    const login = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: withPassword.username, password: "chosen-by-ravi-1" }) });
+    assert.equal((await signIn()).id, ravi.id);
+    const login = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ravi", password: "chosen-by-ravi-1" }) });
     assert.equal(login.status, 200, "the password still works");
 
     as("s-meena", "meena@gmail.com", true);
