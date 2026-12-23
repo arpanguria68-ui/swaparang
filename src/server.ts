@@ -2404,7 +2404,7 @@ export function createApp(opts?: {
   // fine-tuning rows (stand-ins only), in the decision model's prompt layout; ?judged=0 = people's labels only
   app.get("/api/review/export.jsonl", requireAdmin, async (req, res) => {
     const q = reviewQueue;
-    const set = await q.training({ judged: req.query.judged !== "0" });
+    const set = await q.training({ judged: req.query.judged !== "0", full: req.query.fill !== "0" });
     const part = req.query.set === "train" || req.query.set === "val" ? req.query.set : undefined;
     const rows = part ? set[part] : set.all;
     res.setHeader("content-type", "application/x-ndjson; charset=utf-8");
@@ -2414,7 +2414,7 @@ export function createApp(opts?: {
 
   // what the export would hold, after cleaning
   app.get("/api/review/training", requireAdmin, async (req, res) => {
-    res.json((await reviewQueue.training({ judged: req.query.judged !== "0" })).summary);
+    res.json((await reviewQueue.training({ judged: req.query.judged !== "0", full: req.query.fill !== "0" })).summary);
   });
   // examples whose sentence has left the queue have no Undo button there, so they go together
   app.delete("/api/review/training/older", requireAdmin, (_req, res) => {
