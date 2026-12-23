@@ -436,7 +436,12 @@ fileInput.addEventListener("change", async () => {
 });
 
 document.getElementById("clearVaultBtn").addEventListener("click", async () => {
-  await fetch("/api/vault/clear", { method: "POST" });
+  if (!window.confirm("Clear the stand-ins remembered for your account? Replies still waiting on them can't be turned back into real values. This can't be undone.")) return;
+  const status = document.getElementById("clearVaultStatus");
+  const res = await fetch("/api/vault/clear", { method: "POST" }).catch(() => null);
+  status.className = `guard-status ${res?.ok ? "ok" : "error"}`;
+  status.textContent = res?.ok ? "Cleared. New messages get new stand-ins." : "Not cleared. Check your connection and try again.";
+  if (!res?.ok) return;
   document.getElementById("cacheStatusLabel").textContent = "Vault & Caches cleared";
   refreshHealth();
 });
@@ -1076,7 +1081,7 @@ function renderLatencyChart(runs) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Latency by stage for recent runs" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 10, fill: "var(--muted)" }, fmtTick(t)));
+    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
   }
 
   runs.forEach((r, i) => {
@@ -1101,8 +1106,8 @@ function renderLatencyChart(runs) {
       g.appendChild(svgEl("path", { d: barPath(x, y1 + gap, barW, h, k === topIdx, "up"), fill: st.color }));
     });
     if (i % every === 0 || i === runs.length - 1) {
-      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 13, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, r.variant));
-      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 24, "text-anchor": "middle", "font-size": 9, fill: "var(--muted)" }, `#${r.id}`));
+      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 13, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, r.variant));
+      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 27, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, `#${r.id}`));
     }
     const hit = svgEl("rect", { x: m.left + band * i, y: m.top, width: band, height: ih + m.bottom - 4, class: "hit" });
     hit.addEventListener("mousemove", (e) => {
@@ -1159,8 +1164,8 @@ function renderClassificationChart(columns) {
   for (const t of [0, 0.5, 0.8, 1]) {
     svg.appendChild(svgEl("line", { x1: x(t), x2: x(t), y1: m.top - 4, y2: H - m.bottom, stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
   }
-  svg.appendChild(svgEl("text", { x: x(0.5), y: 9, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, "review 0.5"));
-  svg.appendChild(svgEl("text", { x: x(0.8), y: 9, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, "auto 0.8"));
+  svg.appendChild(svgEl("text", { x: x(0.5), y: 9, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, "review 0.5"));
+  svg.appendChild(svgEl("text", { x: x(0.8), y: 9, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, "auto 0.8"));
 
   const actionLabel = { auto: "auto", review: "review", ignore: "scanned" };
   rows.forEach((c, i) => {
@@ -1169,11 +1174,11 @@ function renderClassificationChart(columns) {
     const by = yTop + (rowH - barH) / 2;
     const g = svgEl("g");
     const name = c.name.length > 22 ? `${c.name.slice(0, 21)}…` : c.name;
-    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 4, "text-anchor": "end", "font-size": 11, fill: "var(--text)" }, name));
-    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 16, "text-anchor": "end", "font-size": 9.5, fill: "var(--muted)" }, `${c.concept} · ${actionLabel[c.action] || c.action}`));
+    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 2, "text-anchor": "end", "font-size": 12, fill: "var(--text)" }, name));
+    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 16, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, `${c.concept} · ${actionLabel[c.action] || c.action}`));
     const w = Math.max(0, x(c.confidence) - m.left);
     if (w > 0.5) g.appendChild(svgEl("path", { d: barPath(m.left, by, w, barH, true, "right"), fill: "var(--series-1)" }));
-    g.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 10.5, fill: "var(--text-secondary)" }, c.confidence.toFixed(2)));
+    g.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 12, fill: "var(--text-secondary)" }, c.confidence.toFixed(2)));
     const hit = svgEl("rect", { x: 0, y: yTop, width: W, height: rowH, class: "hit" });
     hit.addEventListener("mousemove", (e) =>
       showTooltip(e, c.name, [
@@ -1240,7 +1245,7 @@ function renderFidelityChart(sheet) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Round-trip fidelity per column" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: x(t), x2: x(t), y1: m.top, y2: H - m.bottom, stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, fmtTick(t)));
+    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
   }
   cols.forEach((c, i) => {
     const yTop = m.top + i * rowH;
@@ -1248,7 +1253,7 @@ function renderFidelityChart(sheet) {
     const by = yTop + (rowH - barH) / 2;
     const g = svgEl("g");
     const name = c.name.length > 20 ? `${c.name.slice(0, 19)}…` : c.name;
-    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 11, fill: "var(--text)" }, name));
+    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 12, fill: "var(--text)" }, name));
     const vals = VIZ.fidelity.map((f) => c[f.key] || 0);
     const lastIdx = vals.reduce((acc, v, k) => (v > 0 ? k : acc), -1);
     let acc = 0;
@@ -1262,7 +1267,7 @@ function renderFidelityChart(sheet) {
       if (w > 0.5) g.appendChild(svgEl("path", { d: barPath(x0, by, w, barH, k === lastIdx, "right"), fill: f.color }));
     });
     if (c.mismatchedCells > 0) {
-      g.appendChild(svgEl("text", { x: x(acc) + 5, y: by + 9.5, "font-size": 10.5, fill: "var(--bad-ink)" }, `✕ ${c.mismatchedCells}`));
+      g.appendChild(svgEl("text", { x: x(acc) + 5, y: by + 9.5, "font-size": 12, fill: "var(--bad-ink)" }, `✕ ${c.mismatchedCells}`));
     }
     const hit = svgEl("rect", { x: 0, y: yTop, width: W, height: rowH, class: "hit" });
     hit.addEventListener("mousemove", (e) =>
@@ -1390,16 +1395,16 @@ function renderGuardCategoryChart(byCategory) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Guardrail findings by category" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: x(t), x2: x(t), y1: m.top, y2: H - m.bottom, stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, fmtTick(t)));
+    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
   }
   entries.forEach(([cat, n], i) => {
     const yTop = m.top + i * rowH;
     const barH = 12;
     const by = yTop + (rowH - barH) / 2;
-    svg.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 11, fill: "var(--text)" }, GUARD_CATEGORY_LABEL[cat] || cat));
+    svg.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 12, fill: "var(--text)" }, GUARD_CATEGORY_LABEL[cat] || cat));
     const w = x(n) - m.left;
     if (w > 0.5) svg.appendChild(svgEl("path", { d: barPath(m.left, by, w, barH, true, "right"), fill: "var(--series-1)" }));
-    svg.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 10.5, fill: "var(--text-secondary)" }, n.toLocaleString()));
+    svg.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 12, fill: "var(--text-secondary)" }, n.toLocaleString()));
   });
   host.appendChild(svg);
 }
@@ -2747,7 +2752,7 @@ function renderTrafficChart(calls) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Time per call" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 10, fill: "var(--muted)" }, t >= 1000 ? `${(t / 1000).toLocaleString()} s` : `${t} ms`));
+    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, t >= 1000 ? `${(t / 1000).toLocaleString()} s` : `${t} ms`));
   }
   runs.forEach((r, i) => {
     const x = m.left + band * i + (band - barW) / 2;
