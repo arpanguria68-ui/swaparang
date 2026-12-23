@@ -209,7 +209,7 @@
     const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Requests per day" });
     for (const t of ticks) {
       svg.appendChild(svgEl("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-      svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 10, fill: "var(--muted)" }, fmtTick(t)));
+      svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
     }
     const every = Math.ceil(rows.length / Math.max(1, Math.floor(iw / 56)));
     rows.forEach((r, i) => {
@@ -230,7 +230,7 @@
       const date = new Date(`${r.day}T00:00:00`);
       const label = date.toLocaleDateString([], { month: "short", day: "numeric" });
       if (i % every === 0 || i === rows.length - 1) {
-        svg.appendChild(svgEl("text", { x: m.left + band * i + band / 2, y: H - 6, "text-anchor": "middle", "font-size": 10, fill: i === rows.length - 1 ? "var(--text)" : "var(--muted)" }, i === rows.length - 1 ? "Today" : label));
+        svg.appendChild(svgEl("text", { x: m.left + band * i + band / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: i === rows.length - 1 ? "var(--text)" : "var(--muted)" }, i === rows.length - 1 ? "Today" : label));
       }
       const hit = svgEl("rect", { x: m.left + band * i, y: m.top, width: band, height: ih + m.bottom - 4, class: "hit" });
       hit.addEventListener("mousemove", (e) => {

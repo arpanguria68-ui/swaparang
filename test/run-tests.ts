@@ -10871,3 +10871,33 @@ test("217. An admin can be emailed about new requests for access: one at once, t
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("218. every field has a name, no text is under 12px, and grey text is readable", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const read = (f: string) => fs.readFileSync(path.join(process.cwd(), "public", f), "utf8");
+  const html = read("index.html");
+  const css = read("styles.css");
+  const unnamed = [...html.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)].filter((m) => {
+    if (/aria-label|type="hidden"/.test(m[0])) return false;
+    const id = /\bid="([^"]+)"/.exec(m[0])?.[1];
+    const before = html.slice(0, m.index);
+    return !(id && html.includes(`for="${id}"`)) && before.lastIndexOf("<label") <= before.lastIndexOf("</label>");
+  });
+  assert.deepEqual(unnamed.map((m) => m[0].slice(0, 80)), [], "a screen reader would say only 'edit text'");
+
+  const px = [...css.matchAll(/font-size: ([\d.]+)px/g), ...(read("app.js") + read("dashboard.js")).matchAll(/"font-size": ([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.ok(px.length > 50 && Math.min(...px) >= 12, `smallest is ${Math.min(...px)}px`);
+
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const [i, theme] of [css.slice(0, css.indexOf("@media")), css.slice(css.indexOf('[data-theme="dark"] {'))].entries()) {
+    const value = (name: string) => light(new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(theme)![1]);
+    for (const under of ["bg", "panel", "inset"]) {
+      const [a, b] = [value("muted"), value(under)].sort((x, y) => y - x);
+      assert.ok((a + 0.05) / (b + 0.05) >= 4.5, `grey on ${under}, ${i ? "dark" : "light"}`);
+    }
+  }
+});
