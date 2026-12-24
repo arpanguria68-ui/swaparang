@@ -37,6 +37,8 @@ export interface McpHttpDeps {
   workspaceDir: (owner: string) => string;
   schemaStoreFor: (owner: string) => SchemaStore;
   classifier?: ColumnClassifier;
+  /** local model for the "local model" injection rules */
+  injectionClassifier?: SwaparangMcpOptions["injectionClassifier"];
   /** local text / decision model for typed text (adds to the rules before cloaking) */
   textModel?: TextModelSeeder;
   /** Always-hide words and patterns over every spreadsheet cell */
@@ -188,6 +190,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
       rules: deps.rulesFor(key.owner),
       schemaStore: deps.schemaStoreFor(key.owner),
       classifier: deps.classifier,
+      injectionClassifier: deps.injectionClassifier,
       textModel: deps.textModel,
       tableSeeder: deps.tableSeeder,
       allowImages: key.allowImages,
@@ -282,6 +285,7 @@ export function mountMcpHttp(app: Express, deps: McpHttpDeps): { sessions: () =>
             rules: deps.rulesFor(owner),
             schemaStore: deps.schemaStoreFor(owner),
             classifier: deps.classifier,
+            injectionClassifier: deps.injectionClassifier,
             textModel: deps.textModel,
             tableSeeder: deps.tableSeeder,
             actor: owner,

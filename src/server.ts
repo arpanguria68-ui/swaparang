@@ -32,7 +32,7 @@ import { getLangSmithEnvStatus, traceGatewayCallWithLangSmith, tracePipelineWith
 import { GatewayTraffic, overview, summarize, type GatewayCall } from "./gateway-traffic.js";
 import { tooMuchText } from "./limits.js";
 import { DEFAULT_RULES, GuardrailStore, guardRequest, guardResponse, mergeReports, DETECTORS, evaluateText, validateRules, validateUserRules, applyModelGuards, modelCheckText, type GuardRule, type GuardScope } from "./guardrails.js";
-import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, guardModelStatus, warmGuardModel, type InjectionClassifier } from "./guard-model.js";
+import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, guardModelStatus, warmGuardModel, type InjectionClassifier, type NoteSplitter } from "./guard-model.js";
 import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextModelSeeder } from "./text-model.js";
 import { decisionModelFromEnv, promptSeederFromEnv } from "./prompt-models.js";
 import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
@@ -126,6 +126,8 @@ export function createApp(opts?: {
   guardrailsPath?: string | null;
   /** Local-model injection classifier (tests inject a fake); defaults to LM Studio */
   injectionClassifier?: InjectionClassifier;
+  /** turns saved notes into facts (tests); default: the local model */
+  noteSplitter?: NoteSplitter;
   /** custom model for personal data in typed prompts (tests inject one); default from SWAPARANG_TEXT_MODEL_URL */
   textDetector?: TextDetector;
   /** where the Rules page saves (null: memory only); default SWAPARANG_RULES_FILE or swaparang-rules.md next to the vault */
@@ -290,6 +292,7 @@ export function createApp(opts?: {
   const warmModels = (rules: GuardRule[]) => {
     if (opts?.injectionClassifier) return;
     for (const r of rules.filter(isModelRule)) warmGuardModel(r.model);
+    for (const r of rules) if (r.enabled && r.detector === "memory_notes") warmGuardModel(r.model || DEFAULT_GUARD_MODEL);
   };
   warmModels(guardStore.getRules());
 
@@ -635,6 +638,7 @@ export function createApp(opts?: {
     baseSalt: () => state.vault.salt,
     rulesFor,
     classify,
+    splitNote: opts?.noteSplitter,
     ownerExists: (userId) => authOff || ownerActive(userId),
     vaultFor: ownerVault,
     textModel,
@@ -678,6 +682,7 @@ export function createApp(opts?: {
           workspaceDir: (owner) => path.join(workspaceRoot, safeOwner(owner)),
           schemaStoreFor,
           classifier: columnClassifier,
+          injectionClassifier: classify,
           textModel,
           tableSeeder: seedFile,
           auditFile,
@@ -2319,7 +2324,7 @@ export function createApp(opts?: {
   app.post("/api/guardrails/test", async (req, res) => {
     const body = req.body as { text?: unknown; scope?: unknown; rules?: unknown; userRules?: unknown };
     const text = typeof body.text === "string" ? body.text.slice(0, 100_000) : "";
-    const scope: GuardScope = body.scope === "data" || body.scope === "response" ? body.scope : "query";
+    const scope: GuardScope = body.scope === "data" || body.scope === "memory" || body.scope === "response" ? body.scope : "query";
     const me = userOf(res);
     // Draft organisation rules only count for admins; everyone can try a draft of their own rules
     const g = guestOf(res);

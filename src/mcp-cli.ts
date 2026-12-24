@@ -22,7 +22,7 @@ import { SwaparangState } from "./cache.js";
 import { parseProfiles, setComplianceProfiles } from "./compliance.js";
 import { DEFAULT_RULES, GuardrailStore, type GuardRule } from "./guardrails.js";
 import { openAiColumnClassifier, isLocalEndpoint } from "./column-model.js";
-import { DEFAULT_GUARD_MODEL } from "./guard-model.js";
+import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio } from "./guard-model.js";
 import { createSwaparangMcpServer, jsonlAudit } from "./mcp.js";
 import { SchemaStore } from "./schema-store.js";
 import { list, mergePolicy, type Policy, type Settings } from "./mcp-policy.js";
@@ -198,6 +198,7 @@ async function main() {
     actor: s.actor ?? process.env.SWAPARANG_MCP_ACTOR ?? os.userInfo().username,
     schemaStore: new SchemaStore(path.join(path.dirname(vaultPath), "schemas.json")),
     classifier,
+    injectionClassifier: classifyInjectionWithLmStudio,
     classifierSamples: s.classifierSamples,
     // SWAPARANG_TEXT_MODEL_URL / SWAPARANG_DECISION_URL: local models for free text (logged to stderr: stdout is the MCP channel)
     textModel: promptSeederFromEnv(process.env, { rules: userRules ?? null, log: (l) => console.error(`[swaparang-mcp] ${l}`) }),

@@ -9,6 +9,7 @@ import fs from "node:fs";
 import type { Request } from "express";
 import { labelFor } from "./compliance.js";
 import { mixKinds, type ContentMix } from "./content-profile.js";
+import type { flaggedCounts } from "./guardrails.js";
 
 /** time spent in each slow step before forwarding */
 export interface StageTimes {
@@ -39,6 +40,10 @@ export interface GatewayCall {
   httpStatus: number;
   error?: string;
   blockedBy?: string;
+  /** possible attacks found in this request, per rule and place (counts only) */
+  flagged?: ReturnType<typeof flaggedCounts>;
+  /** texts the attack check had no time for in this request */
+  unchecked?: number;
   /** values swapped for stand-ins in this request */
   replaced: number;
   /** different values sent as stand-ins in this request, by kind */
@@ -77,6 +82,10 @@ export interface CallContext {
   replaced?: number;
   types?: Record<string, number>;
   blockedBy?: string;
+  /** possible attacks found in this request, per rule and place (counts only) */
+  flagged?: ReturnType<typeof flaggedCounts>;
+  /** texts the attack check had no time for in this request */
+  unchecked?: number;
   forwardAt?: number;
   providerDoneAt?: number;
   firstTokenAt?: number;
@@ -130,6 +139,8 @@ export function finishCall(ctx: CallContext, path: string, httpStatus: number): 
     httpStatus,
     error: capText(ctx.error),
     blockedBy: ctx.blockedBy,
+    flagged: ctx.flagged,
+    unchecked: ctx.unchecked,
     replaced: ctx.replaced ?? 0,
     types: ctx.types,
     ms: now - ctx.started,

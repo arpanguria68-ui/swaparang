@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { escapeRegExp } from "@openmasq/redact";
-import type { InjectionClassifier } from "./guard-model.js";
+import { MAX_CHARS, type InjectionClassifier } from "./guard-model.js";
 import { detectRegexHits } from "./regex.js";
 import { Row, SheetTable } from "./types.js";
 
@@ -17,10 +17,11 @@ import { Row, SheetTable } from "./types.js";
  * the rule's own vocabulary (keywords, injection signal names).
  */
 
-export type GuardScope = "query" | "data" | "response";
+/** "memory" = what an app sends as trusted text: system messages and the AI's earlier replies, where agents keep saved memory */
+export type GuardScope = "query" | "data" | "memory" | "response";
 export type GuardAction = "block" | "redact" | "warn";
 export type GuardSeverity = "low" | "medium" | "high" | "critical";
-export type BuiltinDetector = "secrets" | "prompt_injection" | "llm_injection" | "invisible_text" | "exfil_links" | "high_entropy";
+export type BuiltinDetector = "secrets" | "prompt_injection" | "llm_injection" | "memory_notes" | "invisible_text" | "exfil_links" | "high_entropy";
 export type GuardCategory = "secret" | "prompt_injection" | "invisible_text" | "exfiltration" | "high_entropy" | "custom";
 
 export interface GuardRule {
@@ -78,13 +79,15 @@ export interface ModelCheckSummary {
   checked: number;
   flagged: number;
   errors: number;
+  /** texts left unread because the time for one request ran out */
+  unchecked?: number;
   ms: number;
   lastError?: string;
   /** set when the rule was skipped (e.g. the request was already blocked) */
   skipped?: string;
 }
 
-export const SCOPES: GuardScope[] = ["query", "data", "response"];
+export const SCOPES: GuardScope[] = ["query", "data", "memory", "response"];
 export const ACTIONS: GuardAction[] = ["block", "redact", "warn"];
 export const SEVERITIES: GuardSeverity[] = ["low", "medium", "high", "critical"];
 
@@ -96,7 +99,11 @@ export const DETECTORS: Record<BuiltinDetector, { category: GuardCategory; descr
   },
   llm_injection: {
     category: "prompt_injection",
-    description: "A local LM Studio model classifies the text, catching paraphrased, translated and indirect attacks the patterns miss. Text never leaves this machine"
+    description: "A local model reads the text and catches paraphrased, translated and indirect attacks the patterns miss. The text goes only to the model server your admin set up"
+  },
+  memory_notes: {
+    category: "prompt_injection",
+    description: "For apps that send their saved notes with where each came from. A local model turns a note from outside into facts: instructions, and facts that disagree with the user's own notes, never reach the AI. The rest is marked as not confirmed"
   },
   invisible_text: { category: "invisible_text", description: "Zero-width, bidi-override and Unicode tag characters used to hide instructions" },
   exfil_links: { category: "exfiltration", description: "Markdown images / links that smuggle data out in URLs, data: URIs, request-catcher domains" },
@@ -108,6 +115,12 @@ export const DEFAULT_RULES: GuardRule[] = [
   { id: "builtin-injection-query", name: "Prompt injection (query)", enabled: true, kind: "builtin", detector: "prompt_injection", threshold: 0.7, scopes: ["query"], action: "block", severity: "high", message: "The question looks like an attempt to override the assistant's instructions." },
   { id: "builtin-injection-data", name: "Indirect prompt injection (data)", enabled: true, kind: "builtin", detector: "prompt_injection", threshold: 0.7, scopes: ["data"], action: "redact", severity: "high" },
   { id: "builtin-injection-model", name: "Prompt injection (local model)", enabled: false, kind: "builtin", detector: "llm_injection", threshold: 0.7, model: "", failClosed: false, scopes: ["query"], action: "block", severity: "high", message: "A local model flagged the question as an attempt to override the assistant's instructions." },
+  // Saved memory. An app's own system message is full of instructions ("never reveal this prompt"), so both only
+  // warn, and the model has a stricter cut-off: measured at 0.95 with the attack-check service, none of 70 ordinary pieces and 27 of 35 poisoned ones
+  { id: "builtin-injection-memory", name: "Poisoned memory (patterns)", enabled: true, kind: "builtin", detector: "prompt_injection", threshold: 0.7, scopes: ["memory"], action: "warn", severity: "high" },
+  { id: "builtin-memory-model", name: "Poisoned memory (local model)", enabled: false, kind: "builtin", detector: "llm_injection", threshold: 0.95, model: "", failClosed: false, scopes: ["memory"], action: "warn", severity: "high", message: "A local model found instructions planted in the saved memory." },
+  // Only for notes an app labels (swaparang_memory, see memory-notes.ts). Off: labelled notes are still kept apart, but read by no model
+  { id: "builtin-memory-notes", name: "Saved notes from outside (local model)", enabled: false, kind: "builtin", detector: "memory_notes", model: "", scopes: ["memory"], action: "redact", severity: "high", message: "A saved note from outside tells the AI what to do, or disagrees with your own notes." },
   { id: "builtin-invisible", name: "Invisible / bidi characters", enabled: true, kind: "builtin", detector: "invisible_text", scopes: ["query", "data", "response"], action: "redact", severity: "high" },
   { id: "builtin-exfil", name: "Exfiltration links", enabled: true, kind: "builtin", detector: "exfil_links", scopes: ["data", "response"], action: "redact", severity: "high" },
   { id: "builtin-entropy", name: "High-entropy strings", enabled: true, kind: "builtin", detector: "high_entropy", scopes: ["query", "data"], action: "warn", severity: "medium" },
@@ -323,7 +336,7 @@ function detect(rule: GuardRule, text: string, scope: GuardScope): Span[] {
       const r = scorePromptInjection(text);
       if (r.score < (rule.threshold ?? 0.7)) return [];
       // In data, the whole cell is untrusted once it carries instructions; elsewhere cut the signals
-      if (scope === "data") {
+      if (scope === "data" || scope === "memory") {
         return [{ start: 0, end: text.length, whole: true, preview: r.signals.join(", "), score: r.score, signals: r.signals, replacement: "[REMOVED: possible prompt injection]" }];
       }
       return r.spans.map((s, i) => ({ ...s, preview: r.signals.join(", "), score: r.score, signals: i === 0 ? r.signals : undefined, replacement: "[REMOVED]" }));
@@ -421,7 +434,7 @@ function emptyReport(): GuardReport {
 
 const MAX_REPORTED = 200;
 
-function addFindings(report: GuardReport, findings: GuardFinding[]) {
+export function addFindings(report: GuardReport, findings: GuardFinding[]) {
   for (const f of findings) {
     report.totalFindings++;
     report.byCategory[f.category] = (report.byCategory[f.category] ?? 0) + 1;
@@ -535,7 +548,18 @@ export interface ModelTextCheck {
   text?: string;
   block: boolean;
   error?: string;
+  /** time ran out before the whole text was read, and nothing was found in the part that was */
+  unread?: boolean;
   ms: number;
+}
+
+/** A long text in overlapping parts the model can read, so an attack at its end is seen too */
+function partsOf(text: string): string[] {
+  const parts: string[] = [];
+  for (let at = 0; ; at += MAX_CHARS - 400) {
+    parts.push(text.slice(at, at + MAX_CHARS));
+    if (at + MAX_CHARS >= text.length) return parts;
+  }
 }
 
 /** Run one llm_injection rule on one text. Never throws: model errors come back in `error`. */
@@ -544,18 +568,28 @@ export async function modelCheckText(
   scope: GuardScope,
   rule: GuardRule,
   classify: InjectionClassifier,
-  loc?: { sheet?: string; row?: number; column?: string }
+  loc?: { sheet?: string; row?: number; column?: string },
+  deadline = Infinity
 ): Promise<ModelTextCheck> {
   const base = { ruleId: rule.id, ruleName: rule.name, category: "prompt_injection" as const, severity: rule.severity, scope, ...loc };
+  let ms = 0;
   try {
-    const v = await classify(text, { model: rule.model || undefined });
-    if (v.score < (rule.threshold ?? 0.7)) return { block: false, ms: v.ms };
-    return {
-      finding: { ...base, action: rule.action, preview: `${v.technique} · ${v.model}`, score: v.score, signals: [v.technique] },
-      text: rule.action === "redact" ? MODEL_REMOVED : undefined,
-      block: rule.action === "block",
-      ms: v.ms
-    };
+    for (const part of partsOf(text)) {
+      if (Date.now() >= deadline) {
+        if (!rule.failClosed) return { block: false, unread: true, ms };
+        return { finding: { ...base, action: "block", preview: "model check ran out of time" }, block: true, unread: true, ms };
+      }
+      const v = await classify(part, { model: rule.model || undefined });
+      ms += v.ms;
+      if (v.score < (rule.threshold ?? 0.7)) continue;
+      return {
+        finding: { ...base, action: rule.action, preview: `${v.technique} · ${v.model}`, score: v.score, signals: [v.technique] },
+        text: rule.action === "redact" ? MODEL_REMOVED : undefined,
+        block: rule.action === "block",
+        ms
+      };
+    }
+    return { block: false, ms };
   } catch (err) {
     const error = (err as Error).message.slice(0, 200);
     if (!rule.failClosed) return { block: false, error, ms: 0 };
@@ -582,6 +616,110 @@ export interface ModelGuardOptions {
   /** most data cells checked per request (longest first); default 20 */
   maxDataCells?: number;
   concurrency?: number;
+  /** the model's time for one request; what it didn't get to is counted in the report as not checked */
+  budgetMs?: number;
+}
+
+const MODEL_BUDGET_MS = 15_000;
+/** a rule that only warns must not hold a message up for long: the rest is read after the message has gone */
+const WARN_BUDGET_MS = 2_000;
+let readingAhead = false;
+
+/**
+ * Read what the time ran out for, one text at a time, so its verdict is known when the app sends the same
+ * system message again (it does with every call). One reader for the whole server: more would only crowd out
+ * the messages people are waiting for.
+ */
+function readAhead(texts: string[], rule: GuardRule, classify: InjectionClassifier): void {
+  if (readingAhead || texts.length === 0) return;
+  readingAhead = true;
+  void (async () => {
+    for (const text of texts) if ((await modelCheckText(text, "memory", rule, classify)).error) return; // the model is down
+  })().finally(() => (readingAhead = false));
+}
+
+function newCheck(report: GuardReport, rule: GuardRule) {
+  const summary: ModelCheckSummary = { ruleName: rule.name, model: rule.model || "default", checked: 0, flagged: 0, errors: 0, ms: 0 };
+  (report.modelChecks ??= []).push(summary);
+  if (report.blocked) summary.skipped = "request already blocked";
+  const record = (r: ModelTextCheck) => {
+    if (r.unread) summary.unchecked = (summary.unchecked ?? 0) + 1;
+    else summary.checked++;
+    if (r.error) {
+      summary.errors++;
+      summary.lastError = r.error;
+    } else if (r.finding && !r.unread) {
+      summary.flagged++;
+    }
+    if (r.finding) addFindings(report, [r.finding]);
+    if (r.block && !report.blocked) {
+      report.blocked = true;
+      report.blockedBy = rule.name;
+    }
+  };
+  return { summary, record };
+}
+
+const isModelRule = (r: GuardRule) => r.enabled && r.kind === "builtin" && r.detector === "llm_injection";
+
+/**
+ * The trusted part of a conversation (system messages, the AI's earlier replies): agents keep saved memory
+ * there, so one poisoned note would steer every later call. Read piece by piece (a paragraph or a list item),
+ * so a finding points at one note, and "Remove" takes out that note and leaves the app's own instructions.
+ */
+export async function guardMemory(texts: string[], rules: GuardRule[], report: GuardReport, opts: ModelGuardOptions): Promise<string[]> {
+  const mine = rules.filter((r) => r.enabled && r.scopes.includes("memory"));
+  if (mine.length === 0 || report.blocked) return texts;
+  // even entries are pieces, odd ones the space between them
+  const split = texts.map((t) => t.split(/(\n\s*\n|\n(?=[ \t]*(?:[-*#•]|\d{1,3}[.)])[ \t]))/));
+  const pieces = split.flatMap((parts, t) => parts.map((text, p) => ({ t, p, text })).filter(({ p, text }) => p % 2 === 0 && text.trim().length >= 3));
+  const where = (c: { t: number }) => ({ row: c.t });
+
+  const plain = mine.filter((r) => r.detector !== "llm_injection");
+  for (const [i, c] of pieces.entries()) {
+    if (i % 250 === 249) await new Promise<void>((resolve) => setImmediate(resolve));
+    const ev = evaluateText(c.text, "memory", plain, where(c));
+    addFindings(report, ev.findings);
+    if (ev.blocked && !report.blocked) {
+      report.blocked = true;
+      report.blockedBy = ev.blockedBy?.name;
+    }
+    c.text = ev.text;
+  }
+
+  for (const rule of mine.filter(isModelRule)) {
+    const { summary, record } = newCheck(report, rule);
+    if (summary.skipped) continue;
+    const started = Date.now();
+    // last first: the newest replies, then the end of the system message, where agents add memory
+    const picked = pieces.filter((c) => c.text.length >= 40 && !c.text.startsWith("[REMOVED")).reverse();
+    const deadline = started + (opts.budgetMs ?? (rule.action === "warn" && !rule.failClosed ? WARN_BUDGET_MS : MODEL_BUDGET_MS));
+    const results = await mapLimit(picked, opts.concurrency ?? 4, (c) => modelCheckText(c.text, "memory", rule, opts.classify, where(c), deadline));
+    results.forEach((res, i) => {
+      record(res);
+      if (res.text !== undefined) picked[i].text = res.text;
+    });
+    readAhead(picked.filter((_, i) => results[i].unread).map((c) => c.text), rule, opts.classify);
+    summary.ms = Date.now() - started;
+  }
+  for (const c of pieces) split[c.t][c.p] = c.text;
+  return split.map((parts) => parts.join(""));
+}
+
+/** Texts the local model didn't get to in this request, for the Activity page */
+export const uncheckedCount = (report: GuardReport): number | undefined => report.modelChecks?.reduce((n, c) => n + (c.unchecked ?? 0), 0) || undefined;
+
+/** Injection findings of one request as counts per rule and place, for the Activity page: never the text */
+export function flaggedCounts(report: GuardReport): Array<{ rule: string; action: GuardAction; scope: GuardScope; count: number }> | undefined {
+  const out = new Map<string, { rule: string; action: GuardAction; scope: GuardScope; count: number }>();
+  for (const f of report.findings) {
+    if (f.category !== "prompt_injection") continue;
+    const key = `${f.ruleId}|${f.scope}|${f.action}`;
+    const seen = out.get(key) ?? { rule: f.ruleName, action: f.action, scope: f.scope, count: 0 };
+    seen.count++;
+    out.set(key, seen);
+  }
+  return out.size ? [...out.values()] : undefined;
 }
 
 /**
@@ -593,7 +731,8 @@ export async function applyModelGuards(
   rules: GuardRule[],
   opts: ModelGuardOptions
 ): Promise<{ query: string; tables: SheetTable[]; report: GuardReport }> {
-  const modelRules = rules.filter((r) => r.enabled && r.kind === "builtin" && r.detector === "llm_injection" && r.scopes.length > 0);
+  // saved memory has a pass of its own: guardMemory
+  const modelRules = rules.filter((r) => isModelRule(r) && (r.scopes.includes("query") || r.scopes.includes("data")));
   if (modelRules.length === 0) return pre;
   const report = pre.report;
   report.modelChecks = [];
@@ -601,30 +740,13 @@ export async function applyModelGuards(
   let tables = pre.tables;
 
   for (const rule of modelRules) {
-    const summary: ModelCheckSummary = { ruleName: rule.name, model: rule.model || "default", checked: 0, flagged: 0, errors: 0, ms: 0 };
-    report.modelChecks.push(summary);
-    if (report.blocked) {
-      summary.skipped = "request already blocked";
-      continue;
-    }
+    const { summary, record } = newCheck(report, rule);
+    if (summary.skipped) continue;
     const started = Date.now();
-    const record = (r: ModelTextCheck) => {
-      summary.checked++;
-      if (r.error) {
-        summary.errors++;
-        summary.lastError = r.error;
-      } else if (r.finding) {
-        summary.flagged++;
-      }
-      if (r.finding) addFindings(report, [r.finding]);
-      if (r.block && !report.blocked) {
-        report.blocked = true;
-        report.blockedBy = rule.name;
-      }
-    };
+    const deadline = started + (opts.budgetMs ?? MODEL_BUDGET_MS);
 
     if (rule.scopes.includes("query") && query.trim()) {
-      const r = await modelCheckText(query, "query", rule, opts.classify);
+      const r = await modelCheckText(query, "query", rule, opts.classify, undefined, deadline);
       record(r);
       if (r.text !== undefined) query = r.text;
     }
@@ -642,8 +764,9 @@ export async function applyModelGuards(
       );
       cells.sort((a, b) => b.v.length - a.v.length);
       const picked = cells.slice(0, opts.maxDataCells ?? 20);
+      if (cells.length > picked.length) summary.unchecked = cells.length - picked.length;
       const results = await mapLimit(picked, opts.concurrency ?? 4, (c) =>
-        modelCheckText(c.v, "data", rule, opts.classify, { sheet: tables[c.t].sheetName, row: c.r, column: c.h })
+        modelCheckText(c.v, "data", rule, opts.classify, { sheet: tables[c.t].sheetName, row: c.r, column: c.h }, deadline)
       );
       const edits = new Map<number, Map<number, Row>>();
       results.forEach((res, i) => {
@@ -704,14 +827,17 @@ export function validateRules(input: unknown): { rules: GuardRule[]; errors: str
         if (!(th >= 0.3 && th <= 0.99)) errors.push(`${label}: threshold must be between 0.3 and 0.99`);
         rule.threshold = th;
       }
-      if (base.detector === "llm_injection") {
+      if (base.detector === "llm_injection" || base.detector === "memory_notes") {
         const model = typeof r.model === "string" ? r.model.trim() : "";
         if (model && !/^[\w.:/@-]{1,120}$/.test(model)) errors.push(`${label}: invalid model id`);
         rule.model = model;
+      }
+      if (base.detector === "memory_notes") rule.scopes = base.scopes;
+      if (base.detector === "llm_injection") {
         rule.failClosed = !!r.failClosed;
         // The model reads raw text before cloaking; replies are checked by the pattern rules only
         rule.scopes = scopes.filter((s) => s !== "response");
-        if (rule.scopes.length === 0 && scopes.length > 0) errors.push(`${label}: the local-model check runs on Question and Data only`);
+        if (rule.scopes.length === 0 && scopes.length > 0) errors.push(`${label}: the local-model check runs on Question, Data and Saved memory only`);
       }
     } else if (r?.kind === "keyword" || r?.kind === "regex") {
       rule = {
@@ -785,7 +911,10 @@ export class GuardrailStore {
           if (d.errors.length === 0) this.documents = d.policy;
           else console.warn(`[swaparang] Ignoring invalid document policy in ${filePath}: ${d.errors[0]}`);
         }
-        const { rules, errors } = validateRules(parsed.rules);
+        // a built-in this file has never seen came with a newer version: it starts the way it ships, not switched off
+        const saved = Array.isArray(parsed.rules) ? (parsed.rules as Array<Partial<GuardRule> | null>) : undefined;
+        const added = DEFAULT_RULES.filter((d) => d.kind === "builtin" && !saved?.some((r) => r?.id === d.id));
+        const { rules, errors } = validateRules(saved ? [...saved, ...structuredClone(added)] : parsed.rules);
         if (errors.length === 0) this.rules = rules;
         else console.warn(`[swaparang] Ignoring invalid guardrails file ${filePath}: ${errors[0]}`);
         for (const [userId, list] of Object.entries(parsed.userRules ?? {})) {

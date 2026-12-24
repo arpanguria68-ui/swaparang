@@ -27,7 +27,8 @@ import { noteOpenLabels } from "./open-labels.js";
 import { SchemaStore, schemaFingerprint } from "./schema-store.js";
 import { sampleRows } from "./stream.js";
 import { readText, ingestAnyInput, normalizeTableCells, serializeToCsv, WorkbookError } from "./formats.js";
-import { DEFAULT_RULES, evaluateText, guardRequest, type GuardRule } from "./guardrails.js";
+import { DEFAULT_RULES, applyModelGuards, evaluateText, guardRequest, type GuardRule } from "./guardrails.js";
+import type { InjectionClassifier } from "./guard-model.js";
 import type { ColumnProfile, ColumnRule, Row, SheetTable } from "./types.js";
 
 /**
@@ -48,6 +49,8 @@ export interface SwaparangMcpOptions {
   roots?: string[];
   /** guardrails applied to files and wrapped tool results ("data" scope); defaults to the built-in set */
   rules?: GuardRule[];
+  /** local model for the "local model" injection rules; without it only the pattern rules run */
+  injectionClassifier?: InjectionClassifier;
   /** connected client for the wrapped MCP server */
   downstream?: Client;
   /** pass images, audio and binary resources from the wrapped server through (they are not cloaked) */
@@ -423,12 +426,23 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
   // ------------------------------------------------------------- cloaking
 
   /** Guard then cloak one piece of untrusted text; JSON row arrays get the column-aware table path */
+  async function modelGuard(pre: ReturnType<typeof guardRequest>) {
+    if (!opts.injectionClassifier) return pre;
+    const before = pre.report.totalFindings;
+    const out = await applyModelGuards(pre, dataRules, { classify: opts.injectionClassifier });
+    stats.guardFindings += out.report.totalFindings - before;
+    call.guardFindings += out.report.totalFindings - before;
+    if (out.report.blocked) throw new ToolError(`[Withheld by Swaparang guardrail: ${out.report.blockedBy}]`);
+    return out;
+  }
+
   async function cloakData(input: string): Promise<string> {
     const ev = dataRules.length ? evaluateText(input, "data", dataRules) : { text: input, findings: [], blocked: false, blockedBy: undefined };
     stats.guardFindings += ev.findings.length;
     call.guardFindings += ev.findings.length;
     if (ev.blocked) throw new ToolError(`[Withheld by Swaparang guardrail: ${ev.blockedBy?.name}]`);
-    const t = ev.text;
+    const held: SheetTable = { sheetName: "result", headers: ["content"], rows: [{ content: ev.text }] };
+    const t = String((await modelGuard(guardRequest("", [held], []))).tables[0].rows[0].content);
     const trimmed = t.trim();
     if (trimmed.startsWith("[")) {
       let parsed: unknown;
@@ -834,10 +848,11 @@ export function createSwaparangMcpServer(opts: SwaparangMcpOptions): Server {
     if (wanted.length === 0) throw await noSheet(args.sheet, tables);
     const limited = wanted.map((t) => ({ ...t, rows: t.rows.slice(0, maxRows) }));
     const seeded = opts.tableSeeder ? ((await opts.tableSeeder(limited, state)) as { unread?: number } | undefined) : undefined;
-    const pre = guardRequest("", limited, rules);
+    let pre = guardRequest("", limited, rules);
     stats.guardFindings += pre.report.totalFindings;
     call.guardFindings += pre.report.totalFindings;
     if (pre.report.blocked) throw new ToolError(`[Withheld by Swaparang guardrail: ${pre.report.blockedBy}]`);
+    pre = await modelGuard(pre);
 
     const parts: string[] = [];
     if (seeded?.unread) parts.push(`[${seeded.unread} cells of written text were checked by the rules only, not the local models: places or employers in them may show. Ask for fewer rows with max_rows to have them all read.]`);

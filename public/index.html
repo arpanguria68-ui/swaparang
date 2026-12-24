@@ -402,6 +402,7 @@
                 <span class="guard-options-label">Scope</span>
                 <label><input type="checkbox" class="grScope" value="query" checked /> Question</label>
                 <label><input type="checkbox" class="grScope" value="data" checked /> Data</label>
+                <label title="System messages and the AI's earlier replies, where apps keep saved memory"><input type="checkbox" class="grScope" value="memory" /> Saved memory</label>
                 <label><input type="checkbox" class="grScope" value="response" /> Response</label>
               </div>
               <div class="grid-2">
@@ -440,6 +441,7 @@
               <select id="guardTestScope" aria-label="Where the text is" style="width:auto;">
                 <option value="query">As the question</option>
                 <option value="data">As a data cell</option>
+                <option value="memory">As saved memory</option>
                 <option value="response">As the reply</option>
               </select>
               <button id="guardTestBtn" class="btn small">Run test</button>

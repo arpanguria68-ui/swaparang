@@ -16,7 +16,9 @@ import { GatewayStore, type Connection, type InternalKey } from "./gateway-store
 import { callContext, finishCall, markFirstToken, startCall, type GatewayCall } from "./gateway-traffic.js";
 import { isHarnessNote, newestTypedUserIndex } from "./harness-notes.js";
 import { systemNoteFromEnv, withSystemNote } from "./system-note.js";
-import { applyModelGuards, guardRequestPaced, guardResponse, type GuardReport, type GuardRule } from "./guardrails.js";
+import { ReplyWatch, checkNotes, takeNotes, withNotes, type CheckedNotes, type MemoryNote } from "./memory-notes.js";
+import { splitNoteWithLmStudio, type NoteSplitter } from "./guard-model.js";
+import { applyModelGuards, flaggedCounts, guardMemory, uncheckedCount, guardRequestPaced, guardResponse, type GuardReport, type GuardRule } from "./guardrails.js";
 import type { InjectionClassifier } from "./guard-model.js";
 import type { TextModelSeeder } from "./text-model.js";
 import { resolveLlmBaseUrl } from "./providers.js";
@@ -64,6 +66,8 @@ export interface GatewayDeps {
   baseSalt: () => string;
   rulesFor: (userId: string) => GuardRule[];
   classify: InjectionClassifier;
+  /** turns a saved note into facts (default: the operator's local model) */
+  splitNote?: NoteSplitter;
   /** false when the key's owner was deleted */
   ownerExists: (userId: string) => boolean;
   onRequest?: (info: { keyId: string; owner: string; replaced: number; blocked?: string; ms: number; stream: boolean }) => void;
@@ -296,6 +300,31 @@ async function collect(messages: ChatMessage[], key: InternalKey, deps: { ocr?: 
   return { slots, files, images, fileNames, visuals };
 }
 
+/** The reply's check against saved notes from outside: what the person and the app wrote, and what else the AI read */
+export function watchFor(notes: CheckedNotes, appSystem: string, slots: Array<{ scope: string; typed?: boolean; get: () => string }>): ReplyWatch {
+  const typed = slots.filter((s) => s.typed).map((s) => s.get());
+  return new ReplyWatch(notes, [appSystem, ...typed].join("\n"), slots.filter((s) => !s.typed && s.scope === "data").map((s) => s.get()).join("\n"));
+}
+
+/** Tool calls that act on something only an outside note said don't go through; the person is told instead */
+function holdCalls(calls: ToolCall[] | undefined, watch: ReplyWatch): { kept: ToolCall[]; said: string } {
+  const said: string[] = [];
+  const kept = (calls ?? []).filter((tc) => {
+    const held = watch.held(argsOf(tc.function?.arguments));
+    if (held.length) said.push(watch.heldNote(tc.function?.name ?? "", held));
+    return !held.length;
+  });
+  return { kept, said: said.join("\n") };
+}
+
+export function argsOf(json: string | undefined): unknown {
+  try {
+    return JSON.parse(json || "{}");
+  } catch {
+    return json;
+  }
+}
+
 /** Render a cloaked sheet as CSV text the model can read */
 function renderTable(filename: string, sheetName: string, headers: string[], shown: Array<Record<string, unknown>>, total: number, state: SwaparangState, left?: string): string {
   let csv = serializeToCsv(headers, shown as never, (v) => /[",\r\n]/.test(state.vault.getByFake(v)?.real ?? ""));
@@ -499,7 +528,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     try {
       const { key, conn: first, route } = authenticate(req);
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const messages = body.messages as ChatMessage[];
+      let messages = body.messages as ChatMessage[];
       if (!Array.isArray(messages) || messages.length === 0) throw new GatewayError(400, "messages must be a non-empty array.");
       if (messages.length > MAX_MESSAGES) throw new GatewayError(400, `At most ${MAX_MESSAGES} messages.`);
       // an agent stuck on one failing command: end the turn here, without calling the AI service
@@ -538,6 +567,16 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       }
       const state = vaultFor(key.owner);
       const rules = deps.rulesFor(key.owner);
+      // saved notes that say where they came from: checked, then put in the system message with the rest
+      let given: MemoryNote[];
+      try {
+        given = takeNotes(body);
+      } catch (e) {
+        throw new GatewayError(400, (e as Error).message);
+      }
+      const notes = await checkNotes(given, rules, deps.splitNote ?? splitNoteWithLmStudio);
+      const appSystem = messages.filter((m) => m?.role === "system" || m?.role === "developer").map((m) => JSON.stringify(m.content ?? "")).join("\n");
+      if (notes) messages = withNotes(messages, notes.prompt);
 
       // 1. Find every piece of text and attached sheet
       const { slots, files, images, fileNames, visuals } = await runFor(key.owner, () => collect(messages, key, deps));
@@ -561,7 +600,12 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       const dataSlots = slots.filter((s) => s.scope === "data");
       const queryText = querySlots.map((s) => s.get()).join("\n");
       const convo: SheetTable = { sheetName: "conversation", headers: ["content"], rows: dataSlots.map((s) => ({ content: s.get() })) };
-      const pre = await applyModelGuards(await guardRequestPaced(queryText, [convo, ...files.map((f) => f.table)], rules), rules, { classify: deps.classify });
+      const pre = await applyModelGuards(await guardRequestPaced(queryText, [convo, ...files.map((f) => f.table)], rules), rules, { classify: deps.classify, maxDataCells: 200 });
+      //    and what the app sends as trusted (system messages, earlier replies): saved memory can carry an attack too
+      const memorySlots = slots.filter((s) => s.scope === "trusted" && !s.json);
+      const memory = await guardMemory(memorySlots.map((s) => s.get()), rules, pre.report, { classify: deps.classify });
+      notes?.report(pre.report);
+      if (rec0) Object.assign(rec0, { flagged: flaggedCounts(pre.report), unchecked: uncheckedCount(pre.report) });
       if (pre.report.blocked) {
         const rule = rules.find((r) => r.name === pre.report.blockedBy);
         report(key, req, { keyId: key.id, owner: key.owner, replaced: 0, blocked: pre.report.blockedBy, ms: Date.now() - started, stream: !!body.stream });
@@ -574,9 +618,13 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       pre.tables[0].rows.forEach((r, i) => {
         if (r.content !== dataSlots[i].get()) dataSlots[i].set(String(r.content ?? ""));
       });
+      memorySlots.forEach((s, i) => {
+        if (memory[i] !== s.get()) s.set(memory[i]);
+      });
 
       // what the person sent, before cloaking: a number in the reply that isn't here or in the vault was made up
       const known = knownValues([...slots.map((s) => s.get()), ...files.map((f) => JSON.stringify(f.table.rows))].join("\n"));
+      const watch = notes && watchFor(notes, appSystem, slots);
 
       // 3. Cloak: every text slot (system prompts and earlier replies too), then attached sheets.
       //    A custom text model, if set up, first adds what the rules can't see (seeded in the vault)
@@ -735,6 +783,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       res.setHeader("x-swaparang-values-replaced", String(replaced));
       res.setHeader("x-cloak-values-replaced", String(replaced)); // the old name, for apps that read it
 
+      if (notes?.unconfirmed.length) res.setHeader("x-swaparang-unconfirmed-notes", String(notes.unconfirmed.length));
       if (visuals) res.setHeader("x-swaparang-notice", "charts-images-not-handled");
 
       if (!stream) {
@@ -758,6 +807,18 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
           // Thinking models return their reasoning separately; it carries fake values too
           for (const f of REASONING_FIELDS) if (typeof msg[f] === "string") msg[f] = decodeOut(msg[f] as string);
           for (const tc of msg.tool_calls ?? []) if (tc.function?.arguments) tc.function.arguments = fixCommand(tc.function.name, mapJsonStrings(tc.function.arguments, decodeOut));
+          if (watch) {
+            if (typeof msg.content === "string") msg.content += watch.unconfirmedNote(msg.content);
+            const { kept, said } = holdCalls(msg.tool_calls, watch);
+            if (said) {
+              msg.content = [msg.content, said].filter(Boolean).join("\n\n");
+              if (kept.length) msg.tool_calls = kept;
+              else {
+                delete msg.tool_calls;
+                (ch as { finish_reason?: string }).finish_reason = "stop";
+              }
+            }
+          }
         }
         res.setHeader("x-swaparang-reply-check", checkSummary([invented()]));
         report(key, req, { keyId: key.id, owner: key.owner, replaced, ms: Date.now() - started, stream });
@@ -778,6 +839,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
       const holdback = Math.min(longest, 160) + 8;
       const decoders = new Map<number, StreamDecoder>();
       const toolBuf = new Map<number, Map<number, ToolCall>>();
+      let answer = ""; // all of it, to see at the end whether it leans on an unconfirmed note
       let opening = ""; // how the reply starts: JSON gets no added line
       let withheld = false;
       const segmentWith = (decode: (s: string) => string) => (s: string) => {
@@ -850,13 +912,23 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
             delete delta.tool_calls;
           }
           if (ch.finish_reason) content += d.flush();
+          if (idx === 0 && watch) answer += content;
           if (idx === 0 && opening.length < 20) opening = (opening + content).trimStart().slice(0, 20);
           if (ch.finish_reason) {
-            if (idx === 0) content += inventedNote(invented()) + (visuals ? visualsNotice(opening) : "");
+            if (idx === 0) content += inventedNote(invented()) + (visuals ? visualsNotice(opening) : "") + (watch?.unconfirmedNote(answer) ?? "");
             const calls = toolBuf.get(idx);
             if (calls?.size) {
               delta.tool_calls = [...calls.values()].map((tc) => ({ ...tc, function: { name: tc.function?.name, arguments: fixCommand(tc.function?.name, mapJsonStrings(tc.function?.arguments ?? "", decodeOut)) } }));
               toolBuf.delete(idx);
+              const { kept, said } = watch ? holdCalls(delta.tool_calls, watch) : { kept: [], said: "" };
+              if (said) {
+                content += (answer ? "\n\n" : "") + said;
+                if (kept.length) delta.tool_calls = kept;
+                else {
+                  delete delta.tool_calls;
+                  ch.finish_reason = "stop";
+                }
+              }
             }
           }
           if (typeof delta.content === "string" || content) delta.content = content;
@@ -933,6 +1005,7 @@ export function mountGateway(app: express.Express, deps: GatewayDeps) {
     vaultFor,
     rulesFor: deps.rulesFor,
     classify: deps.classify,
+    splitNote: deps.splitNote,
     textModel: deps.textModel,
     ocr: deps.ocr,
     documents: deps.documents,
