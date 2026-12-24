@@ -59,6 +59,22 @@ How requests are handled:
 - **Routes:** `POST /v1/chat/completions` and `GET /v1/models`, also under `/openai/v1`.
 - **Model:** `model: "default"` uses the connection's default model.
 - **Guardrails:** organisation and personal rules run before anything is sent.
+  - **Saved memory:** system messages and the AI's earlier replies, where agents keep saved memory, are checked for
+    planted instructions one note at a time. The pattern check is on and only warns; "Remove" takes out the planted
+    note and leaves the rest. Calls with a finding are marked "Possible attack" on the Activity page.
+  - **Saved notes with a source:** an app that keeps memory can send it as a request field of its own, on both
+    routes: `"swaparang_memory": [{"from": "user", "text": "..."}, {"from": "web page", "text": "..."}]` (up to 200
+    notes; `user` and `app` are trusted, anything else is from outside). Swaparang masks the notes and puts them in
+    the system message; the field itself is never sent on. A tool call that would send to, pay, open or run
+    something only an outside note mentioned is held, and the reply asks the person to write it themself. With the
+    rule "Saved notes from outside" on, a local chat model first turns each note into facts: instructions, and
+    facts that disagree with the user's own notes, never reach the AI, and an answer that leans on what is left
+    says so. A note that can't be read in time is left out. Notes without this field can't be told apart by source.
+    On llama.cpp, start the server with `--reasoning-budget 0`: a model that thinks first is slow and may not answer.
+  - **Attack check (optional):** a small model on your own server ([Horizon-Labs prompt-injection-guard-base](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base),
+    Apache 2.0) reads texts for the "local model" rules. Set it up with `GUARD_URL` (see `deploy/oracle/.env.example`),
+    then switch the rules on. It misses some attacks: on 1,373 public test texts it caught 381 of 553 and wrongly
+    flagged 10 of 820 at a threshold of 0.5.
 - **Vaults:** each key owner has their own vault. On the website each account also has its own workbench
   vault, uploads and batch jobs: no other account, an admin's included, can decode or open them.
 - **Files:** inline `.xlsx/.csv/.tsv/.json/.xml/.sql`, `.docx`, `.pdf` and `.txt/.md` file parts are supported. Of a Word or PDF file only the masked text is sent.

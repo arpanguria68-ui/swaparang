@@ -51,7 +51,7 @@ services:
     restart: unless-stopped
     expose:
       - "8787"
-    networks: [default, ocr_private]
+    networks: [default, ocr_private, guard_private]
     environment:
       - PORT=8787
       - SWAPARANG_ALLOWED_HOSTS=${SWAPARANG_DOMAIN:-${CLOAK_DOMAIN:-}},${SWAPARANG_OLD_DOMAIN:-}
@@ -92,6 +92,8 @@ services:
       - LMSTUDIO_API_KEY=ollama
       - LMSTUDIO_GUARD_MODEL=${GUARD_MODEL:-gemma4:e2b-it-qat}
       - LMSTUDIO_GUARD_TIMEOUT_MS=${GUARD_TIMEOUT_MS:-20000}
+      # Attack check (guard profile): GUARD_URL=http://guard:8091. Blank = the chat model above answers instead
+      - SWAPARANG_GUARD_URL=${GUARD_URL:-}
       # the Playground starts on this model when the bundled models are reachable (falls back to the first chat model)
       - SWAPARANG_PLAYGROUND_MODEL=${PLAYGROUND_MODEL:-llama3.2:3b}
       - SWAPARANG_ALLOW_MOCK=${ALLOW_MOCK:-0}
@@ -332,6 +334,33 @@ services:
           memory: ${OCR_MEMORY:-2g}
           pids: 256
 
+  # Optional: the attack check, a small model that only scores texts for prompt injection. Turn on in .env
+  # with the "guard" profile, GUARD_URL=http://guard:8091 and the model files in ./models/guard
+  guard:
+    logging: *logging
+    build: ../guard
+    profiles: ["guard"]
+    restart: unless-stopped
+    # It reads people's messages: no way out to the internet, nothing to write to, no special rights
+    networks: [guard_private]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - GUARD_THREADS=${GUARD_THREADS:-2}
+    volumes:
+      - ./models/guard:/models:ro
+    expose:
+      - "8091"
+    deploy:
+      resources:
+        limits:
+          cpus: "${GUARD_CPUS:-2}"
+          memory: ${GUARD_MEMORY:-2g}
+          pids: 256
+
   vllm:
     logging: *logging
     image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
@@ -433,6 +462,8 @@ services:
 networks:
   default:
   ocr_private:
+    internal: true
+  guard_private:
     internal: true
 
 volumes:

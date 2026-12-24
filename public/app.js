@@ -1403,7 +1403,8 @@ const GUARD_CATEGORY_LABEL = {
   high_entropy: "High entropy",
   custom: "Custom rules"
 };
-const GUARD_SCOPE_LABEL = { query: "Question", data: "Data", response: "Response" };
+const GUARD_SCOPE_LABEL = { query: "Question", data: "Data", memory: "Saved memory", response: "Response" };
+const GUARD_SCOPE_HINT = { memory: "System messages and the AI's earlier replies, where apps keep saved memory" };
 const GUARD_ACTION_PILL = { block: "bad", redact: "warn", warn: "muted" };
 const GUARD_ACTION_LABEL = { block: "Block", redact: "Remove", warn: "Warn" };
 
@@ -1483,17 +1484,22 @@ function guardModelControls(r, i, list = "org", dis = "") {
   const st = guardState.modelStatus;
   const models = st?.models || [];
   const current = r.model || "";
+  // saved notes are read by the chat model; the attack-check service only gives a score
+  const notes = r.detector === "memory_notes";
+  const fallback = (notes && st?.chatModel) || st?.defaultModel;
   const label = (m) => `${m.id}${m.loaded === true ? " (loaded)" : ""}`;
   const known = models.some((m) => m.id === current);
   const options = [
-    `<option value=""${current ? "" : " selected"}>Default · ${escapeHtml(st?.defaultModel || "server setting")}</option>`,
+    `<option value=""${current ? "" : " selected"}>Default · ${escapeHtml(fallback || "server setting")}</option>`,
     ...models.map((m) => `<option value="${escapeHtml(m.id)}"${m.id === current ? " selected" : ""}>${escapeHtml(label(m))}</option>`),
     current && !known ? `<option value="${escapeHtml(current)}" selected>${escapeHtml(current)} (not found)</option>` : ""
   ].join("");
-  const effective = current || st?.defaultModel;
+  const effective = current || fallback;
   const eff = models.find((m) => m.id === effective);
   const status = !st
-    ? statusChip("muted", "Checking LM Studio…")
+    ? statusChip("muted", "Checking the model…")
+    : !current && !notes && st.service
+    ? statusChip(st.service.ready ? "good" : "critical", st.service.ready ? "Attack check ready" : "Attack check unreachable")
     : !st.reachable
     ? statusChip("critical", "LM Studio unreachable")
     : !eff
@@ -1503,7 +1509,7 @@ function guardModelControls(r, i, list = "org", dis = "") {
     : statusChip("good", "Model ready");
   return `<div class="guard-model">
     <select data-list="${list}" data-i="${i}" data-f="model" aria-label="Local model"${dis}>${options}</select>
-    <label class="scope-chip" title="When the model can't answer: block the request (checked) or let it through on the pattern rules alone"><input type="checkbox" data-list="${list}" data-i="${i}" data-f="failClosed"${r.failClosed ? " checked" : ""}${dis} /> Block if model unavailable</label>
+    ${notes ? "" : `<label class="scope-chip" title="When the model can't answer: block the request (checked) or let it through on the pattern rules alone"><input type="checkbox" data-list="${list}" data-i="${i}" data-f="failClosed"${r.failClosed ? " checked" : ""}${dis} /> Block if model unavailable</label>`}
     ${status}
   </div>`;
 }
@@ -1524,7 +1530,7 @@ function modelChecksNote(checks) {
     .map((c) => {
       if (c.skipped) return `${escapeHtml(c.ruleName)}: skipped (${escapeHtml(c.skipped)})`;
       const err = c.errors || c.error ? ` · ${statusChip("warning", "model unavailable")} ${escapeHtml(c.lastError || c.error || "")}` : "";
-      const counts = c.checked !== undefined ? `checked ${c.checked}, flagged ${c.flagged}` : c.score !== undefined ? `score ${c.score}` : "not flagged";
+      const counts = c.checked !== undefined ? `checked ${c.checked}, flagged ${c.flagged}${c.unchecked ? `, ${c.unchecked} not checked` : ""}` : c.score !== undefined ? `score ${c.score}` : "not flagged";
       return `${escapeHtml(c.ruleName)} (${escapeHtml(c.model)}): ${counts}, ${c.ms} ms${err}`;
     })
     .map((line) => `<div class="guard-model-note">${line}</div>`)
@@ -1571,15 +1577,16 @@ function guardRuleCard(r, i, list, editable) {
     ? `Keywords · ${escapeHtml((r.keywords || []).slice(0, 4).join(", "))}${(r.keywords || []).length > 4 ? ` +${r.keywords.length - 4}` : ""}`
     : `Regex · <code>${escapeHtml(r.pattern || "")}</code>`;
   const isModel = r.detector === "llm_injection";
+  const isNotes = r.detector === "memory_notes";
   // The local model reads raw text before cloaking; replies stay with the pattern rules
-  const scopes = (isModel ? ["query", "data"] : ["query", "data", "response"])
-    .map((s) => `<label class="scope-chip"><input type="checkbox" ${at} data-scope="${s}"${r.scopes.includes(s) ? " checked" : ""}${dis} /> ${GUARD_SCOPE_LABEL[s]}</label>`)
+  const scopes = (isNotes ? [] : isModel ? ["query", "data", "memory"] : ["query", "data", "memory", "response"])
+    .map((s) => `<label class="scope-chip"${GUARD_SCOPE_HINT[s] ? ` title="${escapeHtml(GUARD_SCOPE_HINT[s])}"` : ""}><input type="checkbox" ${at} data-scope="${s}"${r.scopes.includes(s) ? " checked" : ""}${dis} /> ${GUARD_SCOPE_LABEL[s]}</label>`)
     .join("");
   const threshold =
     r.detector === "prompt_injection" || isModel
       ? `<label class="guard-threshold" title="Injection score at which this rule fires">Threshold <input type="number" min="0.3" max="0.99" step="0.05" value="${r.threshold ?? 0.7}" ${at} data-f="threshold"${dis} /></label>`
       : "";
-  const modelControls = isModel ? guardModelControls(r, i, list, dis) : "";
+  const modelControls = isModel || isNotes ? guardModelControls(r, i, list, dis) : "";
   return `<div class="guard-rule${r.enabled ? "" : " off"}${editable ? "" : " locked"}">
     <label class="guard-toggle" title="${editable ? "Enable or disable" : "Set by your admin"}"><input type="checkbox" ${at} data-f="enabled"${r.enabled ? " checked" : ""}${dis} aria-label="Enable ${escapeHtml(r.name)}" /></label>
     <details class="guard-main" data-key="${escapeHtml(key)}"${GUARD_OPEN.has(key) ? " open" : ""}>
@@ -1629,7 +1636,7 @@ for (const id of ["guardRuleList", "guardMineList"]) {
       const set = new Set(rule.scopes);
       if (el.checked) set.add(el.dataset.scope);
       else set.delete(el.dataset.scope);
-      rule.scopes = ["query", "data", "response"].filter((s) => set.has(s));
+      rule.scopes = ["query", "data", "memory", "response"].filter((s) => set.has(s));
     } else if (el.dataset.f === "enabled") {
       rule.enabled = el.checked;
     } else if (el.dataset.f === "threshold") {
@@ -2931,6 +2938,8 @@ function gatewayDetail(c) {
     c.error ? `<div class="traffic-label">Problem</div><pre class="code-box traffic-pre">${escapeHtml(c.error)}</pre>` : "",
     c.switched ? `<div class="traffic-label">Tried first</div><div>${escapeHtml(c.switched)}</div>` : "",
     c.blockedBy ? `<div class="traffic-label">Blocked by</div><div>${escapeHtml(c.blockedBy)}</div>` : "",
+    c.unchecked ? `<div class="traffic-label">Attack check</div><div>${c.unchecked} part${c.unchecked === 1 ? "" : "s"} of this call not checked in time</div>` : "",
+    c.flagged ? `<div class="traffic-label">Possible attack found</div>${c.flagged.map((f) => `<div>${escapeHtml(`${f.rule}: ${f.count} in ${(GUARD_SCOPE_LABEL[f.scope] ?? f.scope).toLowerCase()} (${{ block: "blocked", redact: "removed", warn: "let through with a warning" }[f.action] ?? f.action})`)}</div>`).join("")}` : "",
     `<div class="traffic-meta">${escapeHtml(
       [
         `Key: ${c.keyName ?? "none"}`,
@@ -2995,7 +3004,7 @@ function renderTrafficCalls(calls) {
       return `<details class="traffic-row" data-row="${escapeHtml(c.row)}" data-source="${c.source}" data-id="${escapeHtml(c.raw.id ?? "")}"${open ? " open" : ""}>
         <summary>
           <span class="traffic-time">${escapeHtml(trafficTime(c.at))}</span>
-          ${statusChip(c.chip.chip, c.chip.label)}
+          ${statusChip(c.chip.chip, c.chip.label)}${c.raw.flagged && c.status !== "blocked" ? ` ${statusChip("warning", "Possible attack")}` : ""}
           <span class="traffic-via">${c.source}</span>
           <span class="traffic-who">${escapeHtml(c.who)} <span class="muted">${escapeHtml(c.note)}</span></span>
           <span class="traffic-num">${c.hidden} hidden</span>
@@ -3044,7 +3053,7 @@ async function loadTraffic() {
     const json = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const [gw, mcp] = await Promise.all([json("/api/gateway/traffic?limit=500"), json("/api/mcp/activity")]);
     if (!gw && !mcp) return; // server unreachable: keep what is shown
-    const make = (c) => ({ ...c, text: `${c.who} ${c.note} ${c.chip.label} ${c.raw.keyName ?? ""} ${c.raw.blockedBy ?? ""} ${c.raw.error ?? ""} ${c.raw.sent ?? ""}`.toLowerCase() });
+    const make = (c) => ({ ...c, text: `${c.who} ${c.note} ${c.chip.label} ${c.raw.keyName ?? ""} ${c.raw.blockedBy ?? ""} ${c.raw.flagged ? "possible attack" : ""} ${c.raw.error ?? ""} ${c.raw.sent ?? ""}`.toLowerCase() });
     ACT.calls = [
       ...(gw?.calls ?? []).map((c) =>
         make({ source: "Gateway", raw: c, row: c.id, at: c.at, status: c.status, chip: TRAFFIC.status[c.status] ?? { chip: "warning", label: c.status }, who: c.connectionName ?? "no valid key", note: [c.model, c.keyName].filter(Boolean).join(" · "), hidden: c.replaced, ms: c.ms, cloakMs: c.cloakMs, providerMs: c.providerMs })

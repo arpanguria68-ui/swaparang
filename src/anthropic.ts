@@ -7,6 +7,8 @@ import crypto from "node:crypto";
 import type { Express, Request, Response } from "express";
 import type { SwaparangState } from "./cache.js";
 import { decodeText } from "./decoder.js";
+import { ReplyWatch, checkNotes, joined, takeNotes, type MemoryNote } from "./memory-notes.js";
+import { splitNoteWithLmStudio, type NoteSplitter } from "./guard-model.js";
 import { checkReply, checkSummary, inventedNote, knownValues, type ReplyCheck } from "./reply-check.js";
 import { runFor } from "./fair-turn.js";
 import { encodeText } from "./encoder.js";
@@ -16,7 +18,7 @@ import { callContext, markFirstToken } from "./gateway-traffic.js";
 import { addFile, addText, emptyMix } from "./content-profile.js";
 import { isHarnessNote, newestTypedUserIndex } from "./harness-notes.js";
 import { withAnthropicSystemNote } from "./system-note.js";
-import { applyModelGuards, guardRequest, guardResponse, type GuardRule } from "./guardrails.js";
+import { applyModelGuards, flaggedCounts, guardMemory, uncheckedCount, guardRequest, guardResponse, type GuardRule } from "./guardrails.js";
 import type { InjectionClassifier } from "./guard-model.js";
 import type { TextModelSeeder } from "./text-model.js";
 import { firstToAnswer } from "./failover.js";
@@ -57,6 +59,7 @@ export interface AnthropicCtx {
   vaultFor: (owner: string) => SwaparangState;
   rulesFor: (owner: string) => GuardRule[];
   classify: InjectionClassifier;
+  splitNote?: NoteSplitter;
   /** optional custom model for personal data in typed text */
   textModel?: TextModelSeeder;
   /** OCR sidecar: base64 images a key allows are cloaked instead of passed through */
@@ -199,6 +202,15 @@ function decodeDeep(v: unknown, decode: (s: string) => string): unknown {
   if (Array.isArray(v)) return v.map((x) => decodeDeep(x, decode));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decodeDeep(x, decode)]));
   return v;
+}
+
+/** A tool's input as sent, for checking */
+function inputOf(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return json;
+  }
 }
 
 /** Decode a complete JSON text (tool input) structurally, so a restored value can't break the JSON */
@@ -371,6 +383,15 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
     if (body.metadata && typeof body.metadata === "object") delete (body.metadata as Record<string, unknown>).user_id; // often an email or account id
     const loops = watchLoops(body.messages);
     const rules = ctx.rulesFor(key.owner);
+    let given: MemoryNote[];
+    try {
+      given = takeNotes(body);
+    } catch (e) {
+      throw makeError(400, (e as Error).message);
+    }
+    const notes = await checkNotes(given, rules, ctx.splitNote ?? splitNoteWithLmStudio);
+    const appSystem = JSON.stringify(body.system ?? "");
+    if (notes) body.system = joined(body.system, notes.prompt);
     const { slots, toolInputs, images, pdfs } = collectAnthropic(body, key, makeError);
     for (const { block, file, name, word } of pdfs) {
       const pdf = await (word ? wordText(file, name, ctx) : pdfText(file, name, { ...ctx, allowScans: key.allowImages })).catch((e) => {
@@ -397,7 +418,12 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
     const dataSlots = slots.filter((s) => s.scope === "data");
     const queryText = querySlots.map((s) => s.get()).join("\n");
     const convo: SheetTable = { sheetName: "conversation", headers: ["content"], rows: dataSlots.map((s) => ({ content: s.get() })) };
-    const pre = await applyModelGuards(guardRequest(queryText, [convo], rules), rules, { classify: ctx.classify });
+    const pre = await applyModelGuards(guardRequest(queryText, [convo], rules), rules, { classify: ctx.classify, maxDataCells: 200 });
+    // system messages and earlier replies too: saved memory can carry an attack
+    const memorySlots = slots.filter((s) => s.scope === "trusted");
+    const memory = await guardMemory(memorySlots.map((s) => s.get()), rules, pre.report, { classify: ctx.classify });
+    notes?.report(pre.report);
+    if (rec0) Object.assign(rec0, { flagged: flaggedCounts(pre.report), unchecked: uncheckedCount(pre.report) });
     if (pre.report.blocked) {
       const rule = rules.find((r) => r.name === pre.report.blockedBy);
       return { blocked: `Blocked by guardrail "${pre.report.blockedBy}"${rule?.message ? `: ${rule.message}` : ""}`, rules, replaced: 0 };
@@ -408,6 +434,9 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
     }
     pre.tables[0].rows.forEach((r, i) => {
       if (r.content !== dataSlots[i].get()) dataSlots[i].set(String(r.content ?? ""));
+    });
+    memorySlots.forEach((s, i) => {
+      if (memory[i] !== s.get()) s.set(memory[i]);
     });
     let replaced = 0;
     if (ctx.textModel) {
@@ -422,6 +451,8 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
     }
     // what the person sent, before cloaking: a number in the reply that isn't here or in the vault was made up
     const known = knownValues([...slots.map((s) => s.get()), ...toolInputs.map((b) => JSON.stringify(b.input))].join("\n"));
+    const own = [appSystem, ...slots.filter((s) => s.typed).map((s) => s.get())].join("\n");
+    const watch = notes && new ReplyWatch(notes, own, slots.filter((s) => s.scope === "data" && !s.typed).map((s) => s.get()).join("\n"));
     // twice: a value recognised only in a later message is then hidden in the earlier ones too
     const seeded = replaced;
     const texts = slots.map((s) => s.get());
@@ -481,7 +512,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
       }
     }
     // the request as sent settles a lone first name or surname the reply uses ("Hi Nikhil,")
-    return { blocked: undefined, rules, replaced, known, sentText: slots.map((s) => s.get()).join("\n") };
+    return { blocked: undefined, rules, replaced, known, watch, unconfirmed: notes?.unconfirmed.length ?? 0, sentText: slots.map((s) => s.get()).join("\n") };
   };
 
   const nativeHeaders = (req: Request, conn: Connection) => {
@@ -567,6 +598,20 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         const fresh = checks.flatMap((c) => c.invented).filter((x) => !noted.has(x.value) && noted.add(x.value));
         return inventedNote({ fixed: 0, invented: [...new Map(fresh.map((x) => [x.value, x])).values()] });
       };
+      // saved notes from outside: an answer that leans on one says so, a call that acts on one is not passed on
+      const watch = prep.watch;
+      let answer = "";
+      let calls = 0;
+      const doubt = () => {
+        const line = watch?.unconfirmedNote(answer) ?? "";
+        answer = "";
+        return line;
+      };
+      const heldSaid = (name: string, input: unknown): string => {
+        const held = watch?.held(input) ?? [];
+        if (!held.length) calls++;
+        return held.length ? watch!.heldNote(name, held) : "";
+      };
       const longest = state.vault.allFakesLongestFirst()[0]?.fake.length ?? 0;
       const holdback = Math.min(longest, 160) + 8;
       let withheld = false;
@@ -574,6 +619,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
         if (withheld) return "";
         const g = guardResponse(decodeChecked(s), prep.rules);
         if (g.report.blocked) withheld = true;
+        if (watch) answer += g.text;
         return g.text;
       };
 
@@ -588,6 +634,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
       };
 
       res.setHeader("x-swaparang-values-replaced", String(prep.replaced));
+      if (prep.unconfirmed) res.setHeader("x-swaparang-unconfirmed-notes", String(prep.unconfirmed));
 
       res.setHeader("x-cloak-values-replaced", String(prep.replaced)); // the old name, for apps that read it
       // the gateway's system prompt goes in after cloaking: never checked, cloaked or traced as the person's text
@@ -642,9 +689,19 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
           rec.outputTokens = u?.output_tokens;
         }
         for (const b of (msg.content as Block[] | undefined) ?? []) {
-          if (b.type === "text" && typeof b.text === "string") b.text = guardResponse(decodeChecked(b.text), prep.rules).text + noteNow();
-          else if (b.type === "tool_use") b.input = fixCommand(String(b.name ?? ""), decodeDeep(b.input, decodeOut));
+          if (b.type === "text" && typeof b.text === "string") {
+            answer = b.text = guardResponse(decodeChecked(b.text), prep.rules).text;
+            b.text += noteNow() + doubt();
+          } else if (b.type === "tool_use") {
+            b.input = fixCommand(String(b.name ?? ""), decodeDeep(b.input, decodeOut));
+            const said = heldSaid(String(b.name ?? ""), b.input);
+            if (said) {
+              for (const k of Object.keys(b)) delete b[k];
+              Object.assign(b, { type: "text", text: said });
+            }
+          }
         }
+        if (watch && !calls && msg.stop_reason === "tool_use") msg.stop_reason = "end_turn";
         res.setHeader("x-swaparang-reply-check", checkSummary(checks));
         ctx.report(key, req, { keyId: key.id, owner: key.owner, replaced: prep.replaced, ms: Date.now() - started, stream });
         res.json(msg);
@@ -669,6 +726,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
           const toolJson = new Map<number, string>();
           const kinds = new Map<number, string>();
           const toolNames = new Map<number, string>();
+          const toolStarts = new Map<number, unknown>();
           for await (const ev of sseEvents(up.body!)) {
             let data: Record<string, unknown>;
             try {
@@ -683,6 +741,10 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
               if (cb?.type === "tool_use") {
                 toolJson.set(index, "");
                 toolNames.set(index, String(cb.name ?? ""));
+                if (watch) {
+                  toolStarts.set(index, data);
+                  continue;
+                }
               }
               send(ev.event, data);
             } else if (ev.event === "content_block_delta") {
@@ -696,14 +758,19 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
               } else send(ev.event, data);
             } else if (ev.event === "content_block_stop") {
               if (kinds.get(index) === "text") {
-                const rest = decoderFor(index).flush() + noteNow();
+                const rest = decoderFor(index).flush() + noteNow() + doubt();
                 if (rest) send("content_block_delta", { type: "content_block_delta", index, delta: { type: "text_delta", text: rest } });
               } else if (toolJson.has(index)) {
-                send("content_block_delta", { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: fixCommand(toolNames.get(index), decodeJsonText(toolJson.get(index)!, decodeOut)) } });
+                const json = fixCommand(toolNames.get(index), decodeJsonText(toolJson.get(index)!, decodeOut));
+                const said = heldSaid(toolNames.get(index)!, inputOf(json));
+                if (said) send("content_block_start", { type: "content_block_start", index, content_block: { type: "text", text: "" } });
+                else if (toolStarts.has(index)) send("content_block_start", toolStarts.get(index));
+                send("content_block_delta", { type: "content_block_delta", index, delta: said ? { type: "text_delta", text: said } : { type: "input_json_delta", partial_json: json } });
                 toolJson.delete(index);
               }
               send(ev.event, data);
-            } else send(ev.event, data);
+            } else if (watch && !calls && (data.delta as { stop_reason?: string } | undefined)?.stop_reason === "tool_use") send(ev.event, { ...data, delta: { ...(data.delta as object), stop_reason: "end_turn" } });
+            else send(ev.event, data);
           }
         } else {
           // Chat Completions chunks -> Anthropic events
@@ -717,7 +784,7 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
           let spoken = "";
           const closeText = () => {
             if (textIndex < 0) return;
-            const rest = decoderFor(textIndex).flush() + noteNow();
+            const rest = decoderFor(textIndex).flush() + noteNow() + doubt();
             if (rest) send("content_block_delta", { type: "content_block_delta", index: textIndex, delta: { type: "text_delta", text: rest } });
             send("content_block_stop", { type: "content_block_stop", index: textIndex });
             textIndex = -1;
@@ -765,12 +832,15 @@ export function mountAnthropic(app: Express, ctx: AnthropicCtx): void {
           }
           closeText();
           for (const t of tools.values()) {
-            send("content_block_start", { type: "content_block_start", index: t.index, content_block: { type: "tool_use", id: t.id, name: t.name, input: {} } });
-            send("content_block_delta", { type: "content_block_delta", index: t.index, delta: { type: "input_json_delta", partial_json: fixCommand(t.name, decodeJsonText(t.args || "{}", decodeOut)) } });
+            const json = fixCommand(t.name, decodeJsonText(t.args || "{}", decodeOut));
+            const said = heldSaid(t.name, inputOf(json));
+            send("content_block_start", { type: "content_block_start", index: t.index, content_block: said ? { type: "text", text: "" } : { type: "tool_use", id: t.id, name: t.name, input: {} } });
+            send("content_block_delta", { type: "content_block_delta", index: t.index, delta: said ? { type: "text_delta", text: said } : { type: "input_json_delta", partial_json: json } });
             send("content_block_stop", { type: "content_block_stop", index: t.index });
           }
           keepThoughts(where, { content: spoken, tool_calls: [...tools.values()] }, thought);
-          if (tools.size && stopReason === "end_turn") stopReason = "tool_use";
+          if (tools.size && calls && stopReason === "end_turn") stopReason = "tool_use";
+          if (tools.size && !calls && stopReason === "tool_use") stopReason = "end_turn";
           send("message_delta", { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage });
           send("message_stop", { type: "message_stop" });
         }
