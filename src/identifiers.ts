@@ -429,12 +429,14 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "US_DEA", regex: /\b[ABFGMPRX][A-Z9]\d{7}\b/g, confidence: 0.93, validator: deaOk },
   { concept: "US_ROUTING", regex: /\b\d{9}\b/g, confidence: 0.96, validator: abaOk, context: kw("routing|aba|rtn|transit") },
   { concept: "Phone", regex: /(?:\+1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[.-])\d{3}[.-]\d{4}\b/g, confidence: 0.9 },
+  // ten digits run together: "call her on 6505550142"
+  { concept: "Phone", regex: /(?<![\w.+-])[2-9]\d{2}[2-9]\d{6}(?![\w-]|\.\d)/g, confidence: 0.92, context: /\b(?:call|text|ring|dial|reach|sms|whatsapp)\b[^.\d\n]{0,25}$/i },
   { concept: "Phone", regex: /\+(?!91)[1-9]\d{0,2}(?:[\s.-]?\(?\d{1,5}\)?){2,6}(?!\d)/g, confidence: 0.9, validator: (m) => { const n = D(m).length; return n >= 8 && n <= 15; } },
   { concept: "Phone", regex: /(?<![\w+])\+?\d[\d\s().-]{6,18}\d\b/g, confidence: 0.95, context: kw("fax|tel|tele|telephone|landline|phone|mobile|cell"), validator: (m) => { const n = D(m).length; return n >= 7 && n <= 15; } },
   // a landline with its area code, as written in India, the UK and most of Europe: 011-23456789, 0120 4567890, (020) 7946 0018
   { concept: "Phone", regex: /(?<![\w.,/+-])\(?0(?:\d{2}\)?[ -]\d{4}[ -]?\d{4}|\d{3}\)?[ -]\d{3}[ -]?\d{4}|\d{4}\)?[ -]\d{6})(?![\w-]|[.,/]\d)/g, confidence: 0.9 },
   { concept: "Postcode", regex: /\b\d{5}-\d{4}\b/g, confidence: 0.82 },
-  { concept: "Postcode", regex: /\b\d{5}\b/g, confidence: 0.8, context: /(?:\b[Zz][Ii][Pp](?:\s*[Cc]ode)?\W{0,4}|[A-Za-z.],\s*(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\s+)$/ },
+  { concept: "Postcode", regex: /\b\d{5}\b/g, confidence: 0.9, context: /(?:\b[Zz][Ii][Pp](?:\s*[Cc]ode)?\W{0,4}|[A-Za-z._],\s*(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\s+)$/ },
   // HIPAA identifiers that need a keyword
   { concept: "HealthId", regex: new RegExp(`\\b${NUMERIC_ID}\\b`, "gi"), confidence: 0.96, context: kw("mrn|medical record|patient|chart|hospital|uhid") },
   { concept: "HealthPlanId", regex: new RegExp(`\\b${NUMERIC_ID}\\b`, "gi"), confidence: 0.95, context: kw("member|policy|subscriber|insurance|beneficiary|health plan|group") },
