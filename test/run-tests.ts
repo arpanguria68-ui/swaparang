@@ -6340,6 +6340,10 @@ test("114. Front page: signed-out visitors can ask for access; only admins read 
     assert.equal(front.headers.get("cache-control"), "private, no-store");
     assert.match(front.headers.get("vary") ?? "", /Cookie/i);
     assert.doesNotMatch(front.text, /<script(?![^>]*src=)/); // the page's security policy refuses inline scripts
+    // its font comes from this server, never from an outside one
+    const css = (await call("/landing.css")).text;
+    assert.doesNotMatch(css, /url\(["']?(?:https?:)?\/\//);
+    for (const [, file] of css.matchAll(/url\("([^"]+\.woff2)"\)/g)) assert.match((await fetch(at() + file)).headers.get("content-type") ?? "", /woff2/);
     assert.ok(isApp((await call("/", bob)).text));
     // a browser holding the other page is sent the right one, never "304 not modified" (both files can have the same date)
     const held = { "if-modified-since": new Date(Date.now() + 86_400_000).toUTCString() };
