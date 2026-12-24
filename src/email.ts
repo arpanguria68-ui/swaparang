@@ -94,7 +94,7 @@ ${row(`${table}><tr><td style="background:#111827;border-radius:99px;"><a href="
 ${gap(14)}
 ${row(`Your username is <strong style="font-weight:600;color:#111827;">${name}</strong>. The link works once, for ${o.hours} hours.${calls ? ` ${calls}` : ""}`, "color:#586174;font-size:15px;")}
 ${gap(32)}
-${row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;">${slab("The AI writes", "Diya Gupta", "#2f55d4", "#dbe5ff")}${gap(8)}${slab("You read", "Meera Nair", "#111827", "#ffffff")}</table>`, "", 16)}
+${row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;">${slab("The AI writes", "Ella Ashby", "#2f55d4", "#dbe5ff")}${gap(8)}${slab("You read", "Emily Carter", "#111827", "#ffffff")}</table>`, "", 16)}
 ${gap(28)}
 ${row(`<strong style="font-weight:600;">Try it first</strong><br />Open Playground and write a message with a made-up name.`)}
 ${gap(28)}

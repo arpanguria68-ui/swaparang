@@ -6,7 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const $ = (id) => document.getElementById(id);
 
   // ---------- the example ----------
-  const PEOPLE = ["Diya Gupta", "Arjun Mehta", "Kavya Reddy", "Rohan Iyer", "Ananya Joshi", "Vikram Rao", "Isha Kapoor", "Dev Malhotra"];
+  const PEOPLE = ["Ella Ashby", "Leah Abernathy", "Ava Redmond", "Miles Ashby", "Naomi Kendrick", "Hazel Stanton", "Claire Kingsley", "Emmett Harlow"];
   const nameBox = $("dName");
   const standInFor = (name) => {
     if (name === nameBox.defaultValue) return PEOPLE[0];

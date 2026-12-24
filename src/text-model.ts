@@ -15,6 +15,7 @@
  * one needs allowRemote. If the model fails or times out, the rules still run (or the request is
  * refused when `required` is set).
  */
+import { detectUsTowns } from "./addresses.js";
 import { withoutRequest } from "./names.js";
 import crypto from "node:crypto";
 import { SwaparangState } from "./cache.js";
@@ -256,6 +257,7 @@ function withoutWholes(text: string): { outside: string; numbers: string[] } {
     at = h.end;
   }
   outside = parts.join("") + outside.slice(at);
+  for (const t of detectUsTowns(text)) outside = outside.slice(0, t.start) + " ".repeat(t.match.length) + outside.slice(t.end).replace(/^,\s+[A-Z]{2}/, (m) => " ".repeat(m.length));
   return { outside, numbers: hits.map((h) => h.match) };
 }
 
@@ -277,6 +279,9 @@ export class ModelUnavailableError extends Error {
     super(`Swaparang could not check this for personal data, so it was not sent. Please try again in a minute. (${reason})`);
   }
 }
+
+/** "Hawthorne Avenue", "Calle Mayor": a street without its number */
+const STREET_END = /\b(?:road|rd|street|st|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd|way|terrace|place|highway|marg|nagar|colony|calle|rue|via|rua)\b|(?:stra(?:ß|ss)e|weg|platz|gasse)$/iu;
 
 /** Vault type of a hidden phrase as it stands over a line break or with more than one space */
 export const RESPACED = "Respaced";
@@ -313,8 +318,12 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
           if (i % 25 === 24) await breathe();
           const s = conceptForLabel(sp.label) === "PersonName" && !sp.phrase ? withoutRequest(sp.text.trim()) : sp.text.trim();
           if (!usable(s, outside, numbers, state)) continue;
+          // "Palo Alto, CA 94301": the rules hide the town and the ZIP code and leave the state
+          if (!sp.phrase && /^(?:[^,\d]+,\s+)?[A-Z]{2}\s+\d{5}(?:-\d{4})?\.?$/.test(s) && detectUsTowns(text).length) continue;
           if (!sp.phrase && AMOUNT.test(s)) continue; // the data owner's own hidden words still apply
-          const concept = conceptForLabel(sp.label);
+          let concept = conceptForLabel(sp.label);
+          // a town or an area, not a street: it gets a town's stand-in (one filed as a street before keeps that one)
+          if (concept === "StreetAddress" && !/[\d,]/.test(s) && !STREET_END.test(s) && !state.vault.getByReal(concept, s)) concept = "City";
           const known = state.vault.getByReal(concept, s);
           // an admin's phrase with other spacing (a line break in it): the vault finds a value only as it was
           // written first, so this spelling gets an entry of its own and comes back as it stands here

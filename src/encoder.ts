@@ -16,7 +16,7 @@ import { FakeContext, generateFakeForConcept, inferIndianStatePrefix, isNonIdent
 import { breathe } from "./limits.js";
 import { asciiDigits, detectHindiAddresses, detectHindiNames, hasHindi, insideHindiWord, isHindiCommon, sharesHindiWord } from "./hindi.js";
 import { detectPersonNames, isKnownName, isNameStopword } from "./names.js";
-import { detectStreetAddresses } from "./addresses.js";
+import { detectStreetAddresses, detectUsTowns } from "./addresses.js";
 import { detectPaymentAddresses, detectRegexHits, isDecimalPart, LOOPBACK, onlyDecimals, looksLikeSecret } from "./regex.js";
 import { ColumnProfile, EncodedPayload, HandlingMode, Row } from "./types.js";
 import { AMOUNT } from "./text-util.js";
@@ -464,6 +464,11 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
   for (const a of [...detectHindiAddresses(working), ...detectStreetAddresses(working)]) {
     if (state.vault.hasFake(a.match) || claimed.some((c) => a.start < c.end && a.end > c.start)) continue;
     claimed.push({ start: a.start, end: a.end, fake: encodeValue(a.match, "StreetAddress", state) });
+    matches++;
+  }
+  for (const a of detectUsTowns(working)) {
+    if (state.vault.hasFake(a.match) || claimed.some((c) => a.start < c.end && a.end > c.start)) continue;
+    claimed.push({ start: a.start, end: a.end, fake: encodeValue(a.match, "City", state) });
     matches++;
   }
   // Payment addresses, whole, before a remembered name in one ("meera" in meera.iyer@okhdfc)

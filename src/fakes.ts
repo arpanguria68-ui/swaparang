@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { asciiDigits, hindiDigits, hindiFake } from "./hindi.js";
 import crypto from "node:crypto";
-import { applyLayout, generaliseToYear, identifierFake, internationalPhoneFake, ipv6Fake, postcodeFake } from "./identifiers.js";
+import { applyLayout, generaliseToYear, identifierFake, internationalPhoneFake, ipv6Fake, makeRng, postcodeFake, shapeLike } from "./identifiers.js";
 import { resolvePools } from "./pools.js";
 import { excelSerialToIso, isLikelyExcelSerialDate } from "./regex.js";
 
@@ -54,8 +54,10 @@ const COMPANIES = [
 
 /** Base pools widened by SWAPARANG_FAKE_LOCALES / SWAPARANG_FAKE_POOLS (see pools.ts); default "in" keeps them as is */
 const POOLS = resolvePools({ first: FIRST_NAMES, last: LAST_NAMES, streets: STREETS, companies: COMPANIES, cities: CITIES_BY_STATE.DEFAULT });
+/** Indian names are in use: towns, companies, amounts and plain phone numbers take their Indian forms too */
+const INDIAN = POOLS.first.includes(FIRST_NAMES[0]);
 
-const RESERVED_EMAIL_DOMAINS = ["example.com", "example.in", "example.org"];
+const RESERVED_EMAIL_DOMAINS = INDIAN ? ["example.com", "example.in", "example.org"] : ["example.com", "example.net", "example.org"];
 
 /**
  * Mailbox providers millions of people share: the domain says nothing about who someone is, so a
@@ -198,6 +200,8 @@ export function generateFakeForConcept(
     case "Phone": {
       const intl = internationalPhoneFake(`${seed}::attempt=${attempt}`, ctx.realValue);
       if (intl) return intl;
+      // ten digits run together, in an office that isn't Indian: 555-01xx is kept for fiction
+      if (!INDIAN && /^\D*(?:\d\D*){10}$/.test(ctx.realValue)) return applyLayout(ctx.realValue, `${(b[2] % 8) + 2}${digits(2, 3)}55501${digits(2, 6)}`);
       const lead = ["6", "7", "8", "9"][b[2] % 4];
       return `+91${lead}${digits(9, 3)}`;
     }
@@ -209,7 +213,7 @@ export function generateFakeForConcept(
     }
     case "City": {
       const st = ctx.stateCode || inferIndianStatePrefix(ctx.realValue);
-      const pool = st === "DEFAULT" ? POOLS.cities : CITIES_BY_STATE[st] || POOLS.cities;
+      const pool = !INDIAN || st === "DEFAULT" ? POOLS.cities : CITIES_BY_STATE[st] || POOLS.cities;
       if (attempt < pool.length) return pool[(seededInt(b, 0, pool.length) + attempt) % pool.length];
       return `${pool[seededInt(b, 0, pool.length)]} Sector ${attempt}`;
     }
@@ -257,6 +261,8 @@ export function generateFakeForConcept(
       return `${country}${chk}${bban}`;
     }
     case "Passport": {
+      // another country's keeps its own form (nine digits in the US)
+      if (!/^[A-Za-z]\d{7}$/.test(ctx.realValue.trim())) return shapeLike(makeRng(`${seed}::attempt=${attempt}`), ctx.realValue);
       return `${alpha(1, 0)}${(b[1] % 8) + 1}${digits(6, 2)}`;
     }
     case "CustomerId": {
@@ -269,7 +275,7 @@ export function generateFakeForConcept(
     }
     case "CompanyName": {
       const base = POOLS.companies[seededInt(b, 0, POOLS.companies.length)];
-      return attempt === 0 ? `${base} Pvt Ltd` : `${base} Group ${attempt + 1}`;
+      return attempt === 0 ? `${base} ${INDIAN ? "Pvt Ltd" : "Inc"}` : `${base} Group ${attempt + 1}`;
     }
     case "HealthId": {
       return `HLTH-${digits(4, 0)}-${digits(4, 4)}`;
@@ -287,6 +293,7 @@ export function generateFakeForConcept(
       return `203.0.113.${(b[0] % 250) + 1}`;
     }
     case "VehicleNumber": {
+      if (!INDIAN) return shapeLike(makeRng(`${seed}::attempt=${attempt}`), ctx.realValue);
       return `KA${String((b[0] % 50) + 1).padStart(2, "0")}${alpha(2, 1)}${digits(4, 3)}`;
     }
     case "UPI": {
@@ -318,6 +325,7 @@ export function generateFakeForConcept(
       if (!Number.isFinite(numeric) || numeric <= 0) return "[GENERALISED:Band-Unknown]";
       const low = Math.floor(numeric / 50000) * 50000;
       const high = low + 50000;
+      if (!INDIAN) return `${low.toLocaleString("en-US")}-${high.toLocaleString("en-US")}`;
       return `INR ${low.toLocaleString("en-IN")}-${high.toLocaleString("en-IN")}`;
     }
     case "DateOfBirth": {

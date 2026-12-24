@@ -18,7 +18,7 @@ import { fairTurns, type Turns } from "./fair-turn.js";
 import type { TextDetector, TextSpan } from "./text-model.js";
 import { breathe } from "./limits.js";
 import { hasHindi, hindiCandidates } from "./hindi.js";
-import { detectPersonNames, isNameStopword } from "./names.js";
+import { detectPersonNames, isNameStopword, isUsCity } from "./names.js";
 import { nameGender } from "@openmasq/redact";
 
 export type DecisionMethod = "logprobs" | "json";
@@ -290,7 +290,7 @@ const STOP = new Set(
     "more most other another same new due overdue paid pay payment invoice balance contact notify inform meet message check confirm review update " +
     "approve sign share forward get give make take let keep need use know see look schedule book cancel join visit regarding re attached " +
     // field labels that follow a name on a form or a scanned line ("Patient: Kabir Sethi   Age 35")
-    "age dob gender sex male female").split(/\s+/)
+    "age dob gender sex male female social security passport routing medicare medicaid").split(/\s+/)
 );
 const CUES = /(?<![\p{L}])(to|for|with|from|ask|call|email|tell|remind|contact|notify|inform|meet|message|text|thank|invite|cc|dear|hi|hello|regarding|attn|neighbour|neighbor|friend|colleague|boss|landlord|tenant|brother|sister|cousin|uncle|aunt|wife|husband|son|daughter|mother|father|mr\.?|mrs\.?|ms\.?|miss|dr\.?|named|called)\s+/giu;
 // People type chat messages in lower case, where a capital letter can't point at a name or a place.
@@ -416,7 +416,10 @@ export function fullAddress(text: string, span: string): string {
   let end = i + span.length;
   const part = /^(?:[^\S\r\n]*,?[^\S\r\n]*)(?:\d+[\p{L}]?(?:[/-][\p{L}\d]+)*|\p{Lu}[\p{L}\p{N}.'’-]*(?:[^\S\r\n]+[\p{Lu}\d][\p{L}\p{N}.'’/-]*){0,3})/u;
   for (let m; end < lineEnd && end - start < 120 && (m = text.slice(end, lineEnd).match(part)); ) end += m[0].length;
-  return text.slice(start, end).replace(/[\s,]+$/, "");
+  const whole = text.slice(start, end).replace(/[\s,]+$/, "");
+  // "1420 Hawthorne Avenue, Palo Alto, CA 94301": the town and the ZIP code have rules of their own, the state stays
+  const us = /^(?:(?:(.+?),\s+)?([^,\d]+),\s+)?([A-Z]{2})\s+\d{5}(?:-\d{4})?\.?$/.exec(whole);
+  return us ? us[1] ?? us[2] ?? us[3] : whole;
 }
 
 export function candidateSpans(input: string, max = 15): string[] {
@@ -452,6 +455,18 @@ function likeliest(spans: Map<string, number>, max: number): string[] {
   return all.filter((c) => keep.has(c));
 }
 
+/** US states say nothing about who someone is (HIPAA keeps them too), and an answer can depend on one. Those
+ *  that are also a name or a city (Georgia, Virginia, Washington, New York) are asked about like any other word */
+const US_STATES = new Set(
+  ("alabama alaska arizona arkansas california colorado connecticut delaware florida hawaii idaho illinois indiana iowa kansas kentucky louisiana " +
+    "maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon pennsylvania tennessee texas " +
+    "utah vermont wisconsin wyoming").split(" ").concat("new hampshire", "new jersey", "new mexico", "north carolina", "north dakota", "rhode island", "south carolina", "south dakota", "west virginia")
+);
+/** "Mary's Hospital" is one name; "Emily Carter's Social Security number" is a person and what they own */
+const OWNS = /(?<=['’]s)[^\S\r\n]+(?!(?:Hospital|Clinic|School|College|University|Church|Bank|Pharmacy|Bakery|Kitchen|Cafe|Hotel|Store|Shop)(?!\p{L}))/u;
+/** "New York", not "York" */
+const NEW_PLACE = /^(?:York|Orleans|Haven|Jersey|Mexico|Hampshire|Delhi|Zealand)$/;
+
 const plain = (w: string): boolean => STOP.has(w.toLowerCase()) || LOWER_PLAIN.has(w.toLowerCase());
 /** Every candidate of a text with how likely it is to be someone, in the order they appear */
 function rankedSpans(input: string): Map<string, number> {
@@ -467,7 +482,7 @@ function rankedSpans(input: string): Map<string, number> {
     const t = s.trim().replace(/[.,;:!?)"'’-]+$/, "").replace(/['’]s$/u, "");
     if (t.length < 2 || /__CLK_|\[SUPPRESSED\]/.test(t)) return;
     if (rank.has(t)) return void rank.set(t, Math.max(rank.get(t)!, r));
-    if (t.split(/\s+/).every((w) => STOP.has(w.toLowerCase()))) return;
+    if (t.split(/\s+/).every((w) => STOP.has(w.toLowerCase())) || US_STATES.has(t.toLowerCase())) return;
     if (!/\s/.test(t) && (isNameStopword(t) || (/^\p{Lu}/u.test(t) && isCommonWord(t, text)))) return;
     out.push(t);
     rank.set(t, r);
@@ -490,9 +505,11 @@ function rankedSpans(input: string): Map<string, number> {
       continue;
     }
     // stop words out, but a middle initial ("A" in "John A Sample") stays: it is part of the name's span
-    const words = m[0].split(/\s+/).filter((w) => !STOP.has(w.toLowerCase()) || /^\p{Lu}\.?$/u.test(w));
-    while (words.length && /^\p{Lu}\.?$/u.test(words[words.length - 1])) words.pop();
-    if (words.length) add(words.join(" "), words.length > 1 ? 2 : 1);
+    for (const part of m[0].split(OWNS)) {
+      const words = part.split(/\s+/).filter((w, i, all) => !STOP.has(w.toLowerCase()) || /^\p{Lu}\.?$/u.test(w) || (w === "New" && NEW_PLACE.test(all[i + 1] ?? "")));
+      while (words.length && /^\p{Lu}\.?$/u.test(words[words.length - 1])) words.pop();
+      if (words.length) add(words.join(" "), words.length > 1 ? 2 : 1);
+    }
   }
   // words with letters beyond ASCII, with the next word when it is lower-case too ("zoë ångström-lindqvist")
   for (const m of text.matchAll(/(?<![\p{L}])(?<![\p{M}'’-](?=[\p{L}\p{M}'’-]))([\p{L}\p{M}'’-]*[^\x00-\x7F\s\p{P}\p{N}][\p{L}\p{M}'’-]*)(\s+[\p{Ll}\p{M}'’-]{2,})?/gu)) {
@@ -700,6 +717,8 @@ export function decisionTextDetector(
           // a span the name rules read as a whole person's name is a person, whatever kind the model
           // picked ("Priya's manager Deepak Joshi" came back ORG and got a company's stand-in)
           if ((label === "ORG" || label === "ADDRESS") && detectPersonNames(span).some((h) => h.match === span)) label = "PERSON";
+          if (label === "ADDRESS" && !/\s/.test(span) && nameGender(span) !== null) label = "PERSON";
+          if (label === "PERSON" && isUsCity(span)) label = "ADDRESS";
           return { pPersonal, label, method: kind.method, ms: yes.ms + kind.ms };
         })();
         remember(key, p);

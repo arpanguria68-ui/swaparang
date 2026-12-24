@@ -11541,3 +11541,32 @@ test("232. Saved notes through both gateways, streamed or not: masked on the way
     upstream.close();
   }
 });
+
+test("233. American text: owners, towns, states, ZIP codes, plain phone numbers and US stand-ins", async () => {
+  const { detectPersonNames } = await import("../src/names.js");
+  const { candidateSpans, fullAddress } = await import("../src/decision.js");
+  const { resolvePools } = await import("../src/pools.js");
+  const { generateFakeForConcept } = await import("../src/fakes.js");
+  const { textModelSeeder } = await import("../src/text-model.js");
+  const line = "Emily Carter lives at 1420 Hawthorne Avenue, Palo Alto, CA 94301.";
+  assert.deepEqual(detectPersonNames("Emily Carter's Social Security number").map((h) => h.match), ["Emily Carter"]);
+  assert.deepEqual(detectPersonNames(line).map((h) => h.match), ["Emily Carter"]);
+  assert.deepEqual(candidateSpans("Emily Carter's Social Security number"), ["Emily Carter"]);
+  assert.deepEqual(candidateSpans("Her California license and her ITIN"), []);
+  assert.deepEqual(candidateSpans("Tax in New York"), ["New York"]);
+  assert.equal(fullAddress(line, "Hawthorne Avenue"), "1420 Hawthorne Avenue");
+  assert.equal(fullAddress(line, "Palo Alto"), "Palo Alto");
+
+  // a model that takes every piece of the address for something else: the line keeps its shape
+  const st = new SwaparangState({ salt: "us" });
+  await textModelSeeder(async () => ["Palo Alto", "Palo Alto, CA 94301", "CA 94301", "Hawthorne Avenue"].map((text) => ({ text, label: "ADDRESS" })))([line], st);
+  const masked = (await encodeText(`${line} Call her on 4085550147.`, st)).cloaked;
+  assert.match(masked, / lives at \d+ [^,]+, [^,\d]+, CA 943\d\d\. Call her on \d{10}\.$/);
+  for (const real of ["Emily", "Carter", "1420", "Hawthorne", "Palo Alto", "94301", "4085550147"]) assert.ok(!masked.includes(real), `${real} left in: ${masked}`);
+  assert.equal(decodeText(masked, st).restored, `${line} Call her on 4085550147.`);
+
+  assert.match(generateFakeForConcept("Passport", "s", { realValue: "482190357", identitySeed: "x" }), /^\d{9}$/);
+  assert.match(generateFakeForConcept("Passport", "s", { realValue: "M1234567", identitySeed: "x" }), /^[A-Z]\d{7}$/);
+  const us = resolvePools({ first: ["Aarav"], last: ["Sharma"], streets: ["MG Road"], companies: ["Northstar"], cities: ["Jaipur"] }, { SWAPARANG_FAKE_LOCALES: "us" });
+  assert.ok(us.first.length * us.last.length > 1500 && !us.first.includes("Aarav") && !us.cities.includes("Jaipur"));
+});

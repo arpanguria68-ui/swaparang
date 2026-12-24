@@ -181,7 +181,8 @@ const norm = (w: string) => w.normalize("NFD").toLowerCase().replace(/[’]/g, "
 const ACRONYMS = new Set(
   [
     "kyc", "ekyc", "pan", "uidai", "ifsc", "micr", "upi", "vpa", "neft", "rtgs", "imps", "nach", "gst", "gstin",
-    "vid", "tan", "cin", "din", "uan", "epf", "esic", "otp", "cvv", "atm", "emi", "fd", "rd", "ppf", "nri", "pin", "id"
+    "vid", "tan", "cin", "din", "uan", "epf", "esic", "otp", "cvv", "atm", "emi", "fd", "rd", "ppf", "nri", "pin", "id",
+    "ssn", "itin", "ein", "tin", "npi", "mbi", "mrn", "aba", "ach", "zip", "vin", "dmv", "irs", "hipaa", "ccpa", "dob"
   ]
 );
 
@@ -277,7 +278,7 @@ function judge(text: string, run: Word[]): Run {
   }
   if (tokens.length === 0) return none;
   const whole = text.slice(tokens[0].start, endOf(tokens[tokens.length - 1]));
-  if (!honorific && isNonPiiTerm(whole, "PERSON")) return none;
+  if (!honorific && (isNonPiiTerm(whole, "PERSON") || isUsCity(whole))) return none;
 
   const multi = tokens.length >= 2;
   const thing = THINGS.has(norm(tokens[tokens.length - 1].word)) && /(?:^|[^A-Za-z])the\s+$/i.test(before(text, tokens[0].start));
@@ -291,6 +292,19 @@ function judge(text: string, run: Word[]): Run {
     (multi && REACHED_AFTER.test(text.slice(end, end + 110)));
   return { words: tokens, isName };
 }
+
+/** American cities a model or a rule takes for somebody ("Palo Alto", "San Jose"); those that are also names are left out */
+const US_CITIES = new Set(
+  ("palo alto,east palo alto,mountain view,menlo park,san jose,santa clara,sunnyvale,cupertino,milpitas,redwood city,san mateo,san carlos,san bruno,los altos,los gatos," +
+    "foster city,daly city,half moon bay,burlingame,fremont,oakland,berkeley,sacramento,san francisco,san diego,san antonio,santa cruz,santa monica,santa barbara,los angeles," +
+    "long beach,palm springs,las vegas,salt lake city,colorado springs,el paso,fort worth,fort lauderdale,boca raton,virginia beach,baton rouge,new york,new orleans,new haven," +
+    "jersey city,staten island,long island,kansas city,oklahoma city,des moines,grand rapids,little rock,ann arbor,seattle,boston,chicago,philadelphia,pittsburgh").split(",")
+);
+export const isUsCity = (words: string): boolean => US_CITIES.has(words.toLowerCase().replace(/\s+/g, " "));
+
+/** "Emily Carter's Social Security number": the run ends with the owner; "St Mary's Hospital" is one name */
+const ownerCut = (raw: Word[]): number => raw.findIndex((w, i) => i > 0 && /.['’]s$/.test(raw[i - 1].word) && !BUSINESS.has(norm(w.word)) && !ORG_WORD.test(w.word));
+export const ORG_WORD = /^(?:Hospital|Clinic|School|College|University|Church|Bank|Pharmacy|Bakery|Kitchen|Cafe|Hotel|Stores?|Shop)$/;
 
 /** Columns of a page side by side ("Ilina Das  Director  Room"): the run ends where the next column starts */
 function columnCut(text: string, raw: Word[]): number {
@@ -445,7 +459,7 @@ export function detectPersonNames(text: string): NameHit[] {
   let m: RegExpExecArray | null;
   while ((m = RUN.exec(text)) !== null) {
     let raw = [...m[0].matchAll(TOKENS)].map((t) => ({ word: t[0], start: m!.index + t.index! }));
-    const cut = columnCut(text, raw);
+    const cut = [columnCut(text, raw), ownerCut(raw)].filter((c) => c > 0).sort((a, b) => a - b)[0] ?? 0;
     if (cut > 0) {
       raw = raw.slice(0, cut);
       RUN.lastIndex = endOf(raw[cut - 1]);

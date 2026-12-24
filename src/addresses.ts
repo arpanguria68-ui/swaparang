@@ -86,10 +86,15 @@ function readsLikeAddress(v: string): boolean {
 const FOLLOW_AREA = new RegExp(`^(?:[ \\t]{0,3},[ \\t]{0,3}\\r?\\n?[ \\t]{0,3}|[ \\t]{0,3}\\r?\\n[ \\t]{0,3})(?:near[ \\t]{1,3}|opp\\.?[ \\t]{1,3}|behind[ \\t]{1,3})?${AREA}`, "u");
 /** "... Rd Apt 12" */
 const FOLLOW_UNIT = /^,?[ \t]{1,3}(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|Flat|Floor)[ \t]{0,3}(?:No\.?|#)?[ \t]{0,3}[A-Z]?-?\d{1,5}[A-Z]?(?![\p{L}\p{N}%])/u;
-/** an unknown part is taken only when more of the address follows it; the last part is the city */
-const FOLLOW_ANY = new RegExp(`^,[ \\t]{1,3}${CAP}(?:[ \\t]{1,3}${CAP}){0,2}(?=,[ \\t]{1,3}\\p{Lu})`, "u");
+/** an unknown part is taken only when more of the address follows it; the last part is the city (as is one
+ *  before a US state and ZIP, "Palo Alto, CA 94301": it has a rule of its own) */
+const FOLLOW_ANY = new RegExp(`^,[ \\t]{1,3}${CAP}(?:[ \\t]{1,3}${CAP}){0,2}(?=,[ \\t]{1,3}\\p{Lu})(?!,[ \\t]{1,3}[A-Z]{2}[ \\t]{1,3}\\d{5}(?!\\d))`, "u");
 /** "Flat 3, " or "Suite 400, " or "Sunrise Apartments, " in front of the street */
 const LEAD = new RegExp(`(?:(?<![\\p{L}\\p{N}_])(?:(?:Flat|Apt\\.?|Apartment|Unit|Suite|Shop|Room|Office|Floor|Block)[ \\t]{0,3}(?:No\\.?|#)?[ \\t]{0,3}[A-Z]?-?\\d{1,5}[A-Z]?|${AREA}),[ \\t]{0,3}){1,3}$`, "u");
+
+/** The town in "Palo Alto, CA 94301" */
+const US_TOWN = /(?<![\p{L}\p{N}])\p{Lu}[\p{L}.'’-]{1,24}(?:[ \t]\p{Lu}[\p{L}.'’-]{1,24}){0,2}(?=,[ \t]{1,3}(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])[ \t]{1,3}\d{5}(?!\d))/gu;
+export const detectUsTowns = (text: string): AddressHit[] => [...text.matchAll(US_TOWN)].map((m) => ({ match: m[0], start: m.index, end: m.index + m[0].length }));
 
 export function detectStreetAddresses(text: string): AddressHit[] {
   if (!text || !/\d/.test(text)) return [];

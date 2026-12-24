@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#ffffff" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preload" href="/fonts/gabarito-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/landing.css?v=20261224a" />
-  <script src="/landing.js?v=20261224a"></script>
+  <link rel="stylesheet" href="/landing.css?v=20261224b" />
+  <script src="/landing.js?v=20261224b"></script>
 </head>
 <body>
 <a class="skip" href="#access">Skip to the request form</a>
@@ -40,9 +40,9 @@
     <div class="road" data-ui role="group" aria-label="Example: change the name and see what the AI writes and what you read">
       <svg class="road-wide" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path class="a" pathLength="1" d="M104 4.5H14A6.75 6.75 0 0 0 14 18H50.2"/><path class="b" pathLength="1" d="M50 18H86A6.75 6.75 0 0 1 86 31.5H-4"/></svg>
       <svg class="road-tall" viewBox="0 0 100 118" preserveAspectRatio="none" aria-hidden="true"><path class="a" pathLength="1" d="M104 16H40A21.5 21.5 0 0 0 40 59H50.5"/><path class="b" pathLength="1" d="M50 59H60A21.5 21.5 0 0 1 60 102H-4"/></svg>
-      <p class="lane l1"><span class="who-says">The AI writes</span><span aria-live="polite">Dear <b class="fake" data-fake>Diya Gupta</b>, your refund of ₹48,200 is on its way.</span></p>
-      <p class="lane l2" aria-hidden="true"><span data-fake>Diya Gupta</span><span data-real>Meera Nair</span></p>
-      <p class="lane l3"><span class="who-says">You read</span><span>Dear <input id="dName" class="slot" value="Meera Nair" maxlength="20" aria-label="Name in the example" autocomplete="off" spellcheck="false" />, your refund of ₹48,200 is on its way.</span></p>
+      <p class="lane l1"><span class="who-says">The AI writes</span><span aria-live="polite">Dear <b class="fake" data-fake>Ella Ashby</b>, your refund of $4,820 is on its way.</span></p>
+      <p class="lane l2" aria-hidden="true"><span data-fake>Ella Ashby</span><span data-real>Emily Carter</span></p>
+      <p class="lane l3"><span class="who-says">You read</span><span>Dear <input id="dName" class="slot" value="Emily Carter" maxlength="20" aria-label="Name in the example" autocomplete="off" spellcheck="false" />, your refund of $4,820 is on its way.</span></p>
     </div>
     <p class="wrap road-note">Type another name in the white box. This example runs in your browser and sends nothing.</p>
   </section>
@@ -56,7 +56,7 @@
     <dl class="cases">
       <div data-reveal><dt>Replying to a customer</dt><dd>The email holds a name, a phone number and an order history. The AI drafts the reply to a stand-in, and you read it with the right name.</dd></div>
       <div data-reveal><dt>Asking about a spreadsheet</dt><dd>Hundreds of people sit in one file. Names and account numbers are swapped and amounts stay, so totals and rankings still come out right.</dd></div>
-      <div data-reveal><dt>Coding with an assistant</dt><dd>Assistants read logs, test data and settings files without asking. Personal details are swapped, and passwords it recognises are taken out before they leave.</dd></div>
+      <div data-reveal><dt>Coding with an assistant</dt><dd>Assistants read logs, test data and settings files without asking. Personal details are swapped, and passwords it recognizes are taken out before they leave.</dd></div>
       <div data-reveal><dt>Sharing a scanned document</dt><dd>A picture hides its details from ordinary filters. Swaparang reads it first, then covers what is private or stops the picture.</dd></div>
     </dl>
   </section>
@@ -67,10 +67,10 @@
       <p class="lead">Black is what you see. Blue is what the AI sees.</p>
     </div>
     <ol class="turns" data-ui>
-      <li class="turn mine" data-reveal><h3>You ask</h3><p>We owe <b>Meera Nair</b> ₹48,200. The account is <b>50100234567891</b> and the phone is <b>+91 98450 11223</b>. What do I do?</p></li>
-      <li class="turn theirs" data-reveal><h3>The AI reads</h3><p>We owe <b>Diya Gupta</b> ₹48,200. The account is <b>655419122396</b> and the phone is <b>+916698048431</b>. What do I do?</p></li>
-      <li class="turn theirs" data-reveal><h3>The AI answers</h3><p>Pay <b>Diya Gupta</b> ₹48,200 into account <b>655419122396</b>, then call <b>+916698048431</b> to confirm.</p></li>
-      <li class="turn mine" data-reveal><h3>You read</h3><p>Pay <b>Meera Nair</b> ₹48,200 into account <b>50100234567891</b>, then call <b>+91 98450 11223</b> to confirm.</p></li>
+      <li class="turn mine" data-reveal><h3>You ask</h3><p>We owe <b>Emily Carter</b> $4,820. The account is <b>483920175566</b> and the phone is <b>(650) 411-0142</b>. What do I do?</p></li>
+      <li class="turn theirs" data-reveal><h3>The AI reads</h3><p>We owe <b>Ella Ashby</b> $4,820. The account is <b>686626703087</b> and the phone is <b>(652) 555-0109</b>. What do I do?</p></li>
+      <li class="turn theirs" data-reveal><h3>The AI answers</h3><p>Pay <b>Ella Ashby</b> $4,820 into account <b>686626703087</b>, then call <b>(652) 555-0109</b> to confirm.</p></li>
+      <li class="turn mine" data-reveal><h3>You read</h3><p>Pay <b>Emily Carter</b> $4,820 into account <b>483920175566</b>, then call <b>(650) 411-0142</b> to confirm.</p></li>
     </ol>
   </section>
 
@@ -83,21 +83,21 @@
     <div>
     <p class="kinds-cap" aria-hidden="true"><span>Yours</span><span>What the AI gets</span></p>
     <ul id="swapList" class="kinds" data-ui>
-      <li data-reveal><button type="button" aria-expanded="true" aria-controls="k1"><span class="kind">Names</span><span class="r">Meera Nair</span><span class="f">Diya Gupta</span></button>
-        <p id="k1">Meera Nair becomes Diya Gupta in the message, in the file and in the email address, so the story still makes sense.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k2"><span class="kind">Emails and phones</span><span class="r">meera.nair@<wbr>example.com</span><span class="f">diya.gupta@<wbr>example.in</span></button>
+      <li data-reveal><button type="button" aria-expanded="true" aria-controls="k1"><span class="kind">Names</span><span class="r">Emily Carter</span><span class="f">Ella Ashby</span></button>
+        <p id="k1">Emily Carter becomes Ella Ashby in the message, in the file and in the email address, so the story still makes sense.</p></li>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k2"><span class="kind">Emails and phones</span><span class="r">emily.carter@<wbr>example.com</span><span class="f">ella.ashby@<wbr>example.org</span></button>
         <p id="k2">An email still looks like an email and a phone number like a phone number. The stand-in email matches the stand-in name.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k3"><span class="kind">Home addresses</span><span class="r">14 Lake View Road</span><span class="f">189 Connaught Place</span></button>
-        <p id="k3">14 Lake View Road becomes another believable street. In a spreadsheet, the city changes too. Inside a file, an unusual way of writing an address can be missed.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k4"><span class="kind">Cards and accounts</span><span class="r">50100234567891</span><span class="f">655419122396</span></button>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k3"><span class="kind">Home addresses</span><span class="r">1420 Hawthorne Avenue</span><span class="f">743 Willow Court</span></button>
+        <p id="k3">1420 Hawthorne Avenue becomes another believable street, and the city and ZIP code beside it change too. The state stays. Inside a file, an unusual way of writing an address can be missed.</p></li>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k4"><span class="kind">Cards and accounts</span><span class="r">483920175566</span><span class="f">686626703087</span></button>
         <p id="k4">A card number still looks like a card number, and an account number like an account number. Amounts are left alone, so the sums still work.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k5"><span class="kind">Government IDs</span><span class="r">ABCPN4821K</span><span class="f">CCPPP4495N</span></button>
-        <p id="k5">Aadhaar, PAN, voter ID, driving licence, ration card and passport numbers, and IDs from many other countries. Labels in Hindi are understood too. A number with nothing beside it to say what it is can be missed.</p></li>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k5"><span class="kind">Government IDs</span><span class="r">078-05-1120</span><span class="f">922-69-9597</span></button>
+        <p id="k5">Social Security, driver's license, passport, taxpayer and Medicare numbers, and IDs from many other countries, such as India's Aadhaar and PAN. Labels in Hindi are understood too. A number with nothing beside it to say what it is can be missed.</p></li>
       <li data-reveal><button type="button" aria-expanded="false" aria-controls="k6"><span class="kind">Passwords and keys</span><span class="r">Mango#4821x</span><span class="f">[REDACTED:<wbr>secret]</span></button>
         <p id="k6">Secrets get no stand-in. They are taken out before the message leaves. Inside a file, a password with nothing beside it to say what it is can be missed.</p></li>
       <li data-reveal><button type="button" aria-expanded="false" aria-controls="k7"><span class="kind">Words you choose</span><span class="r">Project Falcon</span><span class="f">TOK-LAS-6008</span></button>
         <p id="k7">Keep your own list of words to always hide, always leave alone, or stop from being sent at all.</p></li>
-      <li class="same" data-reveal><p><b>₹48,200</b><span>Amounts stay exact, so totals still add up</span></p></li>
+      <li class="same" data-reveal><p><b>$4,820</b><span>Amounts stay exact, so totals still add up</span></p></li>
     </ul>
     </div>
   </section>
@@ -164,7 +164,7 @@ API key
         <ul>
           <li><h4>Reads the files you already have</h4><p>Excel, Word, PDF, CSV, JSON, XML, SQL dumps and plain text.</p></li>
           <li><h4>Answers across two sheets</h4><p>It can link a customer in one sheet to their orders in another, using stand-ins only.</p></li>
-          <li><h4>Covers details in pictures</h4><p>Private text and faces are covered, and the place and camera details saved in a photo are removed. ID cards, cheques and medical reports are stopped unless an admin allows them.</p></li>
+          <li><h4>Covers details in pictures</h4><p>Private text and faces are covered, and the place and camera details saved in a photo are removed. ID cards, checks and medical reports are stopped unless an admin allows them.</p></li>
           <li><h4>Gives you the real file back</h4><p>Save the AI's letter, report or table with the real values in place.</p></li>
           <li><h4>Leaves out what's hidden</h4><p>Hidden sheets, rows and columns in Excel are not sent. Nor is the hidden text it finds in Word and PDF files.</p></li>
         </ul>
@@ -183,7 +183,7 @@ API key
         <h3>Safety checks</h3>
         <ul>
           <li><h4>Catches hidden instructions</h4><p>Text planted in a file to trick the AI is taken out, and common attacks typed in a message are stopped.</p></li>
-          <li><h4>Takes out secrets</h4><p>Passwords and access keys it recognises are removed. They never get a stand-in.</p></li>
+          <li><h4>Takes out secrets</h4><p>Passwords and access keys it recognizes are removed. They never get a stand-in.</p></li>
           <li><h4>Removes leaking links</h4><p>Web links built to carry your data away are cut from files and replies.</p></li>
           <li><h4>Can refuse when unsure</h4><p>If the checking model stops answering, the message is held back instead of being sent half checked.</p></li>
           <li><h4>Points out made-up numbers</h4><p>If a reply contains a phone, account or ID number that the AI invented, a note under it says so.</p></li>
@@ -193,7 +193,7 @@ API key
         <h3>Teams and privacy law</h3>
         <ul>
           <li><h4>Keeps people apart</h4><p>Each account has its own encrypted store. Even an admin can't open someone else's in the app.</p></li>
-          <li><h4>Knows 15 privacy laws and standards</h4><p>GDPR, HIPAA, PCI DSS, India's DPDP and others. Some change what is hidden, and the rest label it for your reports. This helps with compliance but is not a certificate.</p></li>
+          <li><h4>Knows 15 privacy laws and standards</h4><p>HIPAA, California's CCPA, PCI DSS, GDPR, India's DPDP and others. Some change what is hidden, and the rest label it for your reports. This helps with compliance but is not a certificate.</p></li>
           <li><h4>Keeps a log with no personal data</h4><p>It records what kind of detail was protected and when, never the detail itself.</p></li>
           <li><h4>Shows every call</h4><p>Read the exact text the AI was sent, stand-ins included, and give each key a monthly limit.</p></li>
           <li><h4>Carries on when an AI service is down</h4><p>Choose up to three backups. The same protected message goes to the next one, and only to services you picked.</p></li>
@@ -341,7 +341,7 @@ API key
         <p>Other tools do some of these. We haven't found one that does all four, but we haven't tested them all.</p>
       </div>
       <dl data-reveal>
-          <div><dt>One person, one stand-in, everywhere</dt><dd>Meera Nair is the same stand-in in a chat, a spreadsheet, a scanned page and a connected tool, so the AI can follow one person across all of them.</dd></div>
+          <div><dt>One person, one stand-in, everywhere</dt><dd>Emily Carter is the same stand-in in a chat, a spreadsheet, a scanned page and a connected tool, so the AI can follow one person across all of them.</dd></div>
           <div><dt>Tables that still add up</dt><dd>Each column is understood before it is changed. Amounts stay exact, and two files still match on a swapped email or ID.</dd></div>
           <div><dt>Numbers made to be safe</dt><dd>Stand-in ID numbers pass the same format checks as real ones. Where a country has numbers it never issues, such as some US and UK ones, we use those.</dd></div>
           <div><dt>A trained check for the unclear words</dt><dd>Rules handle what they are sure of. Our model is asked only about the rest, one short question at a time.</dd></div>

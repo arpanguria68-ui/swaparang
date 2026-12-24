@@ -20,10 +20,10 @@ export interface FakePools {
 
 export const BUILTIN_POOLS: Record<string, Partial<FakePools>> = {
   us: {
-    first: ["James", "Olivia", "Ethan", "Ava", "Mason", "Harper", "Logan", "Ella", "Lucas", "Grace", "Caleb", "Nora", "Wyatt", "Hazel", "Owen", "Violet", "Carter", "Aubrey", "Hunter", "Stella", "Landon", "Paisley", "Easton", "Skylar"],
-    last: ["Whitfield", "Calloway", "Brennan", "Hollis", "Prescott", "Langley", "Merritt", "Abernathy", "Holloway", "Sutherland", "Kingsley", "Marlowe", "Thornton", "Ashby", "Caldwell", "Pendleton", "Radcliffe", "Winslow"],
-    streets: ["Maple Avenue", "Oak Ridge Drive", "Cedar Lane", "Willow Court", "Sycamore Street", "Lakeview Terrace", "Hillcrest Road", "Juniper Way"],
-    cities: ["Springfield", "Riverton", "Fairview", "Lakewood", "Georgetown", "Franklin", "Clinton", "Madison"]
+    first: ["James", "Olivia", "Ethan", "Ava", "Mason", "Harper", "Logan", "Ella", "Lucas", "Grace", "Caleb", "Nora", "Wyatt", "Hazel", "Owen", "Violet", "Carter", "Aubrey", "Hunter", "Stella", "Landon", "Paisley", "Easton", "Skylar", "Henry", "Claire", "Wesley", "Audrey", "Nolan", "Ruby", "Everett", "Naomi", "Miles", "Leah", "Graham", "Josie", "Spencer", "Tessa", "Emmett", "Lydia", "Jasper", "Maren", "Dean", "Phoebe", "Reid", "Bridget", "Simon", "Molly"],
+    last: ["Whitfield", "Calloway", "Brennan", "Hollis", "Prescott", "Langley", "Merritt", "Abernathy", "Holloway", "Sutherland", "Kingsley", "Marlowe", "Thornton", "Ashby", "Caldwell", "Pendleton", "Radcliffe", "Winslow", "Hargrove", "Ellison", "Whitaker", "Fairchild", "Lockhart", "Stanton", "Bradshaw", "Harlow", "Kendrick", "Ellsworth", "Garrison", "Thatcher", "Mercer", "Beckett", "Hathaway", "Sheridan", "Colby", "Redmond", "Vaughn", "Waverly", "Barlow", "Keating"],
+    streets: ["Maple Avenue", "Oak Ridge Drive", "Cedar Lane", "Willow Court", "Sycamore Street", "Lakeview Terrace", "Hillcrest Road", "Juniper Way", "Magnolia Street", "Birchwood Drive", "Orchard Lane", "Meadowbrook Road", "Stonegate Way", "Laurel Avenue", "Aspen Court", "Ridgeview Drive"],
+    cities: ["Springfield", "Riverton", "Fairview", "Lakewood", "Georgetown", "Franklin", "Clinton", "Madison", "Ashland", "Brookfield", "Greenville", "Milford", "Oakdale", "Riverside", "Salem", "Westfield"]
   },
   gb: {
     first: ["Oliver", "Amelia", "Harry", "Isla", "George", "Poppy", "Alfie", "Freya", "Archie", "Evie", "Theo", "Imogen", "Rory", "Matilda", "Hugo", "Florence"],
@@ -144,5 +144,6 @@ export function resolvePools(base: FakePools, env: NodeJS.ProcessEnv = process.e
   // never leave a pool empty (an unknown locale falls back to the base pools)
   if (out.first.length === 0 || out.last.length === 0) add({ first: base.first, last: base.last });
   if (out.streets.length === 0) add({ streets: base.streets });
+  if (out.cities.length === 0) add({ cities: base.cities });
   return out;
 }
