@@ -3338,6 +3338,7 @@ test("59. Gateway traffic: every call is recorded with stand-ins only (worked, s
     const [a, failed, s, o, refused] = t.calls; // newest first
     assert.equal(refused.status, "refused");
     assert.equal(refused.owner, "");
+    assert.deepEqual([refused.user, typeof o.user, o.user.length > 0], ["unknown", "string", true], "Home names who made each call");
     assert.equal(o.status, "ok");
     assert.equal(o.model, "mock-1");
     assert.equal(o.connectionName, "Mock");
