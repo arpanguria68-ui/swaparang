@@ -2,10 +2,12 @@
 // The invite link carries its code after "#", which browsers never send to a server or a log
 const code = location.hash.slice(1);
 const form = document.getElementById("f");
-const say = (text) => (document.getElementById("s").textContent = text);
+const put = (id, text) => (document.getElementById(id).textContent = text);
+const say = (text) => put("e", text);
 if (!code) {
   form.hidden = true;
-  say("This page needs the link from your invite email.");
+  put("t", "Open your invite link");
+  put("s", "This page needs the link from your invite email. Open the email and choose the link again.");
 } else {
   // The provider proves the address, so the code isn't sent along
   fetch("/api/auth/me")
@@ -13,12 +15,13 @@ if (!code) {
     .then(({ providers = [] }) => {
       for (const p of providers) {
         const a = document.createElement("a");
-        a.className = "btn";
+        a.className = providers.length === 1 ? "entry-btn" : "entry-btn quiet";
         a.href = `${p.start}?return=/`;
         a.textContent = p.label.replace(/^Sign in/, "Continue");
-        document.getElementById("ssoButtons").append(a, " ");
+        document.getElementById("ssoButtons").append(a);
       }
       document.getElementById("sso").hidden = !providers.length;
+      if (providers.length) put("s", "Use the account for the address your invite was sent to.");
     })
     .catch(() => {}); // the password form still works
 }
@@ -32,9 +35,11 @@ form.addEventListener("submit", async (ev) => {
   form.hidden = true;
   document.getElementById("sso").hidden = true;
   history.replaceState(null, "", "/invite");
-  say(`Your account is ready. Your username is ${data.username}. `);
+  put("t", "Your account is ready");
+  put("s", `Your username is ${data.username}.`);
   const a = document.createElement("a");
+  a.className = "entry-btn";
   a.href = "/";
   a.textContent = "Open Swaparang";
-  document.getElementById("s").append(a);
+  document.getElementById("s").after(a);
 });

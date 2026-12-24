@@ -7,24 +7,29 @@
   <meta name="robots" content="noindex" />
   <title>Set up your Swaparang account</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/legal/legal.css" />
+  <link rel="stylesheet" href="/entry.css" />
 </head>
-<body>
-  <main>
-    <h1>Set up your account</h1>
-    <div id="sso" hidden>
-      <p id="ssoButtons"></p>
-      <p class="meta">Use the account for the address your invite was sent to.</p>
-      <h2>Or set a password</h2>
+<body class="entry">
+  <main class="entry-main">
+    <a class="entry-mark" href="/"><svg viewBox="8 6 48 52" aria-hidden="true"><path class="a" d="M50 12H24a10 10 0 0 0 0 20h8"/><path class="b" d="M14 52h26a10 10 0 0 0 0-20h-8"/></svg>swaparang</a>
+    <div class="entry-box">
+      <h1 id="t">Set up your account</h1>
+      <p id="s" role="status"></p>
+      <div id="sso" class="entry-sso" hidden>
+        <div id="ssoButtons"></div>
+        <p>or set a password</p>
+      </div>
+      <form id="f">
+        <div class="entry-field"><label for="p1">Password (at least 10 characters)</label><input id="p1" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></div>
+        <div class="entry-field"><label for="p2">The same password again</label><input id="p2" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></div>
+        <p id="e" class="entry-err" role="alert"></p>
+        <button type="submit" class="entry-btn">Create my account</button>
+        <p class="entry-small">By creating the account you accept the <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a>.</p>
+      </form>
     </div>
-    <form id="f">
-      <p><label for="p1">Password (at least 10 characters)</label><br /><input id="p1" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></p>
-      <p><label for="p2">The same password again</label><br /><input id="p2" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></p>
-      <p><button type="submit" class="btn">Create my account</button></p>
-    </form>
-    <p id="s" role="status"></p>
-    <p>By creating the account you accept the <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a>.</p>
+    <p class="entry-foot"><a href="/privacy" target="_blank" rel="noopener">Privacy</a><a href="/terms" target="_blank" rel="noopener">Terms</a></p>
   </main>
+  <div class="entry-art" aria-hidden="true"><svg viewBox="0 0 100 118"><path class="a" pathLength="1" d="M400 16H40A21.5 21.5 0 0 0 40 59H50.4"/><text class="says" x="37" y="12.5">The AI writes</text><text x="37" y="21.5">Diya Gupta</text><path class="b" pathLength="1" d="M50 59H60A21.5 21.5 0 0 1 60 102H-300"/><text class="says" x="12" y="98.5">You read</text><text x="12" y="107.5">Meera Nair</text></svg></div>
   <script src="/invite.js" defer></script>
 </body>
 </html>
