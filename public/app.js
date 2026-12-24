@@ -1147,7 +1147,7 @@ function renderLatencyChart(runs) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Latency by stage for recent runs" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
+    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 13, fill: "var(--muted)" }, fmtTick(t)));
   }
 
   runs.forEach((r, i) => {
@@ -1172,8 +1172,8 @@ function renderLatencyChart(runs) {
       g.appendChild(svgEl("path", { d: barPath(x, y1 + gap, barW, h, k === topIdx, "up"), fill: st.color }));
     });
     if (i % every === 0 || i === runs.length - 1) {
-      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 13, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, r.variant));
-      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 27, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, `#${r.id}`));
+      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 13, "text-anchor": "middle", "font-size": 13, fill: "var(--muted)" }, r.variant));
+      g.appendChild(svgEl("text", { x: cx, y: H - m.bottom + 27, "text-anchor": "middle", "font-size": 13, fill: "var(--muted)" }, `#${r.id}`));
     }
     const hit = svgEl("rect", { x: m.left + band * i, y: m.top, width: band, height: ih + m.bottom - 4, class: "hit" });
     hit.addEventListener("mousemove", (e) => {
@@ -1230,8 +1230,8 @@ function renderClassificationChart(columns) {
   for (const t of [0, 0.5, 0.8, 1]) {
     svg.appendChild(svgEl("line", { x1: x(t), x2: x(t), y1: m.top - 4, y2: H - m.bottom, stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
   }
-  svg.appendChild(svgEl("text", { x: x(0.5), y: 9, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, "review 0.5"));
-  svg.appendChild(svgEl("text", { x: x(0.8), y: 9, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, "auto 0.8"));
+  svg.appendChild(svgEl("text", { x: x(0.5), y: 9, "text-anchor": "middle", "font-size": 13, fill: "var(--muted)" }, "review 0.5"));
+  svg.appendChild(svgEl("text", { x: x(0.8), y: 9, "text-anchor": "middle", "font-size": 13, fill: "var(--muted)" }, "auto 0.8"));
 
   const actionLabel = { auto: "auto", review: "review", ignore: "scanned" };
   rows.forEach((c, i) => {
@@ -1240,11 +1240,11 @@ function renderClassificationChart(columns) {
     const by = yTop + (rowH - barH) / 2;
     const g = svgEl("g");
     const name = c.name.length > 22 ? `${c.name.slice(0, 21)}…` : c.name;
-    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 2, "text-anchor": "end", "font-size": 12, fill: "var(--text)" }, name));
-    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 16, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, `${c.concept} · ${actionLabel[c.action] || c.action}`));
+    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 2, "text-anchor": "end", "font-size": 13, fill: "var(--text)" }, name));
+    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 16, "text-anchor": "end", "font-size": 13, fill: "var(--muted)" }, `${c.concept} · ${actionLabel[c.action] || c.action}`));
     const w = Math.max(0, x(c.confidence) - m.left);
     if (w > 0.5) g.appendChild(svgEl("path", { d: barPath(m.left, by, w, barH, true, "right"), fill: "var(--series-1)" }));
-    g.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 12, fill: "var(--text-secondary)" }, c.confidence.toFixed(2)));
+    g.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 13, fill: "var(--text-secondary)" }, c.confidence.toFixed(2)));
     const hit = svgEl("rect", { x: 0, y: yTop, width: W, height: rowH, class: "hit" });
     hit.addEventListener("mousemove", (e) =>
       showTooltip(e, c.name, [
@@ -1311,7 +1311,7 @@ function renderFidelityChart(sheet) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Round-trip fidelity per column" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: x(t), x2: x(t), y1: m.top, y2: H - m.bottom, stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
+    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 13, fill: "var(--muted)" }, fmtTick(t)));
   }
   cols.forEach((c, i) => {
     const yTop = m.top + i * rowH;
@@ -1319,7 +1319,7 @@ function renderFidelityChart(sheet) {
     const by = yTop + (rowH - barH) / 2;
     const g = svgEl("g");
     const name = c.name.length > 20 ? `${c.name.slice(0, 19)}…` : c.name;
-    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 12, fill: "var(--text)" }, name));
+    g.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 13, fill: "var(--text)" }, name));
     const vals = VIZ.fidelity.map((f) => c[f.key] || 0);
     const lastIdx = vals.reduce((acc, v, k) => (v > 0 ? k : acc), -1);
     let acc = 0;
@@ -1333,7 +1333,7 @@ function renderFidelityChart(sheet) {
       if (w > 0.5) g.appendChild(svgEl("path", { d: barPath(x0, by, w, barH, k === lastIdx, "right"), fill: f.color }));
     });
     if (c.mismatchedCells > 0) {
-      g.appendChild(svgEl("text", { x: x(acc) + 5, y: by + 9.5, "font-size": 12, fill: "var(--bad-ink)" }, `✕ ${c.mismatchedCells}`));
+      g.appendChild(svgEl("text", { x: x(acc) + 5, y: by + 9.5, "font-size": 13, fill: "var(--bad-ink)" }, `✕ ${c.mismatchedCells}`));
     }
     const hit = svgEl("rect", { x: 0, y: yTop, width: W, height: rowH, class: "hit" });
     hit.addEventListener("mousemove", (e) =>
@@ -1463,16 +1463,16 @@ function renderGuardCategoryChart(byCategory) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Guardrail findings by category" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: x(t), x2: x(t), y1: m.top, y2: H - m.bottom, stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
+    svg.appendChild(svgEl("text", { x: x(t), y: H - 6, "text-anchor": "middle", "font-size": 13, fill: "var(--muted)" }, fmtTick(t)));
   }
   entries.forEach(([cat, n], i) => {
     const yTop = m.top + i * rowH;
     const barH = 12;
     const by = yTop + (rowH - barH) / 2;
-    svg.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 12, fill: "var(--text)" }, GUARD_CATEGORY_LABEL[cat] || cat));
+    svg.appendChild(svgEl("text", { x: m.left - 8, y: by + 9.5, "text-anchor": "end", "font-size": 13, fill: "var(--text)" }, GUARD_CATEGORY_LABEL[cat] || cat));
     const w = x(n) - m.left;
     if (w > 0.5) svg.appendChild(svgEl("path", { d: barPath(m.left, by, w, barH, true, "right"), fill: "var(--series-1)" }));
-    svg.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 12, fill: "var(--text-secondary)" }, n.toLocaleString()));
+    svg.appendChild(svgEl("text", { x: m.left + w + 5, y: by + 9.5, "font-size": 13, fill: "var(--text-secondary)" }, n.toLocaleString()));
   });
   host.appendChild(svg);
 }
@@ -2028,8 +2028,7 @@ function renderAccount(user) {
   const out = document.getElementById("logoutBtn");
   if (chip) {
     chip.hidden = !user || user.id === "local";
-    chip.textContent = user ? `${user.username} · ${user.role}` : "";
-    chip.className = `badge ${user?.role === "admin" ? "ok" : "muted"}`;
+    chip.textContent = user ? `${user.username}, ${user.role}` : "";
   }
   if (out) out.hidden = !user || user.id === "local";
   const isAdmin = user?.role === "admin";
@@ -2078,7 +2077,7 @@ async function loadUsers() {
     .map((u) => {
       const self = u.id === AUTH.user?.id;
       const via = u.sso ? PROVIDER[u.sso.provider] || "SSO" : "";
-      return `<tr${u.disabled ? ' class="row-off"' : ""}><td>${escapeHtml(u.username)}${self ? " (you)" : ""}${via ? ` <span class="pill muted" title="${escapeHtml(u.sso.email || "Signs in through " + via)}">${escapeHtml(via)}</span>` : ""}${u.mustChangePassword ? ' <span class="pill muted" title="Hasn\'t chosen their own password yet">temporary password</span>' : ""}${u.twoStep ? ' <span class="pill muted" title="Signing in needs a code as well as the password">second step on</span>' : ""}${u.disabled ? ' <span class="pill bad">off</span>' : ""}${u.sso?.email ? `<div class="cell-sub">${escapeHtml(u.sso.email)}</div>` : ""}</td><td><span class="pill ${u.role === "admin" ? "bad" : "muted"}">${escapeHtml(u.role)}</span></td><td class="num">${usageCell(u)}</td><td>${escapeHtml(u.createdAt.slice(0, 10))}</td><td class="user-actions">${
+      return `<tr${u.disabled ? ' class="row-off"' : ""}><td>${escapeHtml(u.username)}${self ? " (you)" : ""}${via ? ` <span class="pill muted" title="${escapeHtml(u.sso.email || "Signs in through " + via)}">${escapeHtml(via)}</span>` : ""}${u.mustChangePassword ? ' <span class="pill muted" title="Hasn\'t chosen their own password yet">temporary password</span>' : ""}${u.twoStep ? ' <span class="pill muted" title="Signing in needs a code as well as the password">second step on</span>' : ""}${u.disabled ? ' <span class="pill bad">off</span>' : ""}${u.sso?.email ? `<div class="cell-sub">${escapeHtml(u.sso.email)}</div>` : ""}</td><td><span class="pill ${u.role === "admin" ? "blue" : "muted"}">${escapeHtml(u.role)}</span></td><td class="num">${usageCell(u)}</td><td>${escapeHtml(u.createdAt.slice(0, 10))}</td><td class="user-actions">${
         `<button class="btn small" data-limit="${escapeHtml(u.id)}" data-name="${escapeHtml(u.username)}" data-current="${u.monthlyLimit || 0}">Limit</button> ` +
         `<button class="btn small" data-resetvault="${escapeHtml(u.id)}" data-name="${escapeHtml(u.username)}">Clear stand-ins</button> ` +
         (self
@@ -2145,20 +2144,31 @@ function tempPassword() {
   return out;
 }
 
+/** Invites someone who asked, or dismisses them, once the admin has confirmed. Returns what happened, or null if they changed their mind */
+async function answerRequest(id, email, yes) {
+  const agreed = yes
+    ? await ask(`Invite ${email}?`, "This makes their account and emails them a link to join.", "Send invite")
+    : await ask(`Dismiss the request from ${email}?`, "It is deleted, and they aren't told.", "Dismiss request", { danger: true });
+  if (!agreed) return null;
+  const url = `/api/access-requests/${encodeURIComponent(id)}`;
+  const res = await (yes ? fetch(`${url}/approve`, { method: "POST" }) : fetch(url, { method: "DELETE" })).catch(() => null);
+  const data = (await res?.json().catch(() => null)) ?? {};
+  if (!res?.ok) return data.error || "That didn't work.";
+  return yes ? `Invite sent to ${email} (username ${data.username}).` : "Request dismissed.";
+}
+
 document.getElementById("accessRequests")?.addEventListener("click", async (e) => {
   const add = e.target.closest("[data-req-add]");
   const del = e.target.closest("[data-req-del]");
   const status = document.getElementById("userStatus");
   const invite = e.target.closest("[data-req-invite]");
-  if (invite) {
-    if (!(await ask(`Invite ${invite.dataset.email}?`, "This makes their account and emails them a link to join.", "Send invite"))) return;
-    invite.disabled = true;
-    status.textContent = "Sending...";
-    const res = await fetch(`/api/access-requests/${encodeURIComponent(invite.dataset.reqInvite)}/approve`, { method: "POST" });
-    const data = await res.json().catch(() => ({}));
-    status.textContent = res.ok ? `Invite sent to ${invite.dataset.email} (username ${data.username}).` : data.error || "That didn't work.";
+  if (invite || del) {
+    const from = (invite ?? del).dataset;
+    const said = await answerRequest(from.reqInvite ?? from.reqDel, from.email, !!invite);
+    if (!said) return;
+    status.textContent = said;
     loadAccessRequests();
-    loadUsers();
+    if (invite) loadUsers();
   } else if (add) {
     ACCESS.answering = { id: add.dataset.reqAdd, email: add.dataset.email };
     const name = add.dataset.email.split("@")[0].replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 32);
@@ -2170,11 +2180,6 @@ document.getElementById("accessRequests")?.addEventListener("click", async (e) =
     document.getElementById("addUserBox").open = true;
     status.textContent = `Account for ${add.dataset.email}: check the username, copy the password, then click Add user.`;
     document.getElementById("newUserName").focus();
-  } else if (del) {
-    if (!(await ask(`Dismiss the request from ${del.dataset.email}?`, "It is deleted, and they aren't told.", "Dismiss request", { danger: true }))) return;
-    const res = await fetch(`/api/access-requests/${encodeURIComponent(del.dataset.reqDel)}`, { method: "DELETE" });
-    status.textContent = res.ok ? "Request dismissed." : "That request is gone already.";
-    loadAccessRequests();
   }
 });
 
@@ -2526,7 +2531,7 @@ async function loadGateway() {
     ? `<div class="table-wrap" style="margin-top:0;"><table class="data-table compact"><thead><tr><th>Name</th><th>Type</th><th>Model</th><th>Key</th><th>Use</th><th></th></tr></thead><tbody>${data.connections
         .map(
           (c) =>
-            `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(GW_KIND_LABEL[c.kind] || c.kind)}</td><td>${escapeHtml(c.defaultModel || "—")}</td><td>${c.hasApiKey ? `…${escapeHtml(c.apiKeyHint)}` : "none"}</td><td><span class="pill ${c.scope === "org" ? "bad" : "muted"}">${c.scope === "org" ? "everyone" : "personal"}</span></td><td>${c.scope === "org" || c.owner === me ? `<button class="btn small" data-testconn="${escapeHtml(c.id)}" title="Sends one short message to the service">Test</button> ` : ""}${
+            `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(GW_KIND_LABEL[c.kind] || c.kind)}</td><td>${escapeHtml(c.defaultModel || "—")}</td><td>${c.hasApiKey ? `…${escapeHtml(c.apiKeyHint)}` : "none"}</td><td><span class="pill ${c.scope === "org" ? "blue" : "muted"}">${c.scope === "org" ? "everyone" : "personal"}</span></td><td>${c.scope === "org" || c.owner === me ? `<button class="btn small" data-testconn="${escapeHtml(c.id)}" title="Sends one short message to the service">Test</button> ` : ""}${
               canDelete(c) ? `<button class="btn small danger" data-delconn="${escapeHtml(c.id)}" data-name="${escapeHtml(c.name)}">Remove</button>` : ""
             }</td></tr>`
         )
@@ -2779,7 +2784,7 @@ loadWords();
 const TRAFFIC = {
   parts: [
     { key: "cloakMs", label: "Swaparang (checks + hiding)", color: "var(--series-1)" },
-    { key: "providerMs", label: "AI service", color: "var(--series-2)" }
+    { key: "providerMs", label: "AI service", color: "var(--series-light)" }
   ],
   status: {
     ok: { chip: "good", label: "Worked" },
@@ -2845,7 +2850,7 @@ function renderTrafficChart(calls) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Time per call" });
   for (const t of ticks) {
     svg.appendChild(svgEl("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, t >= 1000 ? `${(t / 1000).toLocaleString()} s` : `${t} ms`));
+    svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 13, fill: "var(--muted)" }, t >= 1000 ? `${(t / 1000).toLocaleString()} s` : `${t} ms`));
   }
   runs.forEach((r, i) => {
     const x = m.left + band * i + (band - barW) / 2;

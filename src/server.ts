@@ -1281,7 +1281,7 @@ export function createApp(opts?: {
     res.json({
       scope: all ? "everyone" : "mine",
       summary: summarize(calls),
-      calls,
+      calls: calls.map((c) => ({ ...c, user: c.owner === me.id ? me.username : userStore.get(c.owner)?.username ?? (c.owner ? "removed user" : "unknown") })),
       tracing: { langfuse: lf.enabled && lf.hasEnvKeys ? lf.baseUrl : null, langsmith: ls.enabled && ls.hasEnvKey ? ls.project : null }
     });
   });

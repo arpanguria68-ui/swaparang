@@ -14,35 +14,47 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <span class="logo"><svg viewBox="8 6 48 52" aria-hidden="true"><path class="a" d="M50 12H24a10 10 0 0 0 0 20h8"/><path class="b" d="M14 52h26a10 10 0 0 0 0-20h-8"/></svg>swaparang</span>
-      <span class="brand-name">Privacy gateway</span>
     </div>
     <nav class="nav" aria-label="Sections">
-      <a class="nav-item guest-only" href="#guide" data-view="guide" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9l3 3v11H4zM7 8h6M7 11h6M7 14h4"/></svg><span>Guidebook</span></a>
-      <a class="nav-item not-guest" href="#overview" data-view="overview"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z"/></svg><span>Home</span></a>
-      <a class="nav-item not-guest" href="#traffic" data-view="traffic"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14l4-5 4 3 4-6 4 4"/></svg><span>Activity</span></a>
-      <a class="nav-item" href="#guardrails" data-view="guardrails" data-views="guardrails words review playground evaluation"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V5z"/></svg><span>Protection</span></a>
-      <a class="nav-item not-guest" href="#gateway" data-view="gateway"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 11a3 3 0 1 1 2.8-4H18v3h-2v2h-3v-2h-2.2A3 3 0 0 1 8 11z"/></svg><span>Access</span></a>
-      <a class="nav-item not-guest" href="#account" data-view="account"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h9M16 6h1M3 14h1M8 14h9M14 4v4M6 12v4"/></svg><span>Settings</span></a>
-      <a class="nav-item guest-only" href="#settings" data-view="settings" hidden><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M4.3 15.7l2.1-2.1M13.6 6.4l2.1-2.1"/></svg><span>Settings</span></a>
+      <a class="nav-item guest-only" href="#guide" data-view="guide" hidden><span>Guidebook</span></a>
+      <a class="nav-item not-guest" href="#overview" data-view="overview"><span>Home</span></a>
+      <a class="nav-item not-guest" href="#traffic" data-view="traffic"><span>Activity</span></a>
+      <a class="nav-item" href="#guardrails" data-view="guardrails" data-views="guardrails words review playground evaluation"><span>Protection</span></a>
+      <a class="nav-item not-guest" href="#gateway" data-view="gateway"><span>Access</span></a>
+      <a class="nav-item not-guest" href="#account" data-view="account"><span>Settings</span></a>
+      <a class="nav-item guest-only" href="#settings" data-view="settings" hidden><span>Settings</span></a>
     </nav>
     <div class="sidebar-foot">
+      <div class="me">
+        <span id="userChip" hidden></span>
+        <button id="logoutBtn" class="btn small" hidden>Sign out</button>
+        <button class="icon-btn" id="themeBtn" aria-label="Switch colour theme" title="Theme: system"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 0 14V3z" class="fill"/><circle cx="10" cy="10" r="7"/></svg></button>
+      </div>
       <div class="legal">Free software under the <a href="/LICENSE">GNU AGPL-3.0</a> · <a href="/source">Source code</a></div>
     </div>
   </aside>
 
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn nav-toggle" id="navToggle" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
       <div class="page-title">
         <h1 id="viewTitle">Home</h1>
         <p id="viewSub" class="subtitle"></p>
       </div>
       <div class="top-actions">
-        <button class="icon-btn" id="themeBtn" aria-label="Switch colour theme" title="Theme: system"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 0 14V3z" class="fill"/><circle cx="10" cy="10" r="7"/></svg></button>
+        <div class="ov-toolbar" id="ovTools" hidden>
+          <div class="seg" id="ovScope" role="group" aria-label="Whose traffic" hidden>
+            <button type="button" data-scope="all" aria-pressed="true">Everyone</button>
+            <button type="button" data-scope="mine" aria-pressed="false">Only mine</button>
+          </div>
+          <select id="ovDays" aria-label="Period">
+            <option value="7" selected>Last 7 days</option>
+            <option value="14">Last 14 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+          <button id="ovReportBtn" class="btn" type="button">Download report</button>
+        </div>
         <span id="guestBudget" class="badge guest-budget" hidden title="Guest budget left"></span>
         <button id="guestSignIn" class="btn primary" hidden>Sign in</button>
-        <span id="userChip" class="badge muted" hidden></span>
-        <button id="logoutBtn" class="btn" hidden>Sign out</button>
       </div>
     </header>
 
@@ -120,23 +132,10 @@
         </div>
       </section>
       <section class="view" data-view="overview" data-title="Home" data-sub="What was protected, and what needs you.">
-        <div class="ov-toolbar">
-          <div class="seg" id="ovScope" role="group" aria-label="Whose traffic" hidden>
-            <button type="button" data-scope="all" aria-pressed="true">Everyone</button>
-            <button type="button" data-scope="mine" aria-pressed="false">Only mine</button>
-          </div>
-          <span class="subtitle" id="ovSince"></span>
-          <select id="ovDays" aria-label="Period">
-            <option value="7" selected>Last 7 days</option>
-            <option value="14">Last 14 days</option>
-            <option value="30">Last 30 days</option>
-          </select>
-          <button id="ovRefreshBtn" class="btn small">Refresh</button>
-          <button id="ovReportBtn" class="btn small primary" type="button">Download report</button>
-        </div>
-        <div class="card" id="ovNeedsCard" hidden>
+        <div class="card pale" id="ovNeedsCard" hidden>
           <h3>Needs you</h3>
           <div id="ovNeeds"></div>
+          <p id="ovNeedsNote" role="status"></p>
         </div>
         <div class="kpi-row ov-kpis" id="ovKpis" aria-live="polite"><div class="viz-empty">Loading…</div></div>
         <div class="grid-2 ov-tables">

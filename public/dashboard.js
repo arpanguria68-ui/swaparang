@@ -28,11 +28,8 @@
       if (t.dataset.tab === name) t.setAttribute("aria-current", "page");
       else t.removeAttribute("aria-current");
     }
-    const view = views.find((v) => v.dataset.view === name);
-    $("viewTitle").textContent = view.dataset.title;
-    $("viewSub").textContent = view.dataset.sub || "";
-    document.body.classList.remove("nav-open");
-    $("navToggle").setAttribute("aria-expanded", "false");
+    $("ovTools").hidden = name !== "overview";
+    headline();
     // charts measure their host: redraw now that this view is visible
     window.dispatchEvent(new Event("resize"));
     if (name === "overview") loadOverview();
@@ -46,10 +43,6 @@
     return /^\/v[123]\/?$/.test(location.pathname) ? "playground" : "overview";
   };
   window.addEventListener("hashchange", () => show(location.hash.slice(1)));
-  $("navToggle").addEventListener("click", () => {
-    const open = document.body.classList.toggle("nav-open");
-    $("navToggle").setAttribute("aria-expanded", String(open));
-  });
 
   // ---------- theme: system -> light -> dark ----------
   const THEMES = ["system", "light", "dark"];
@@ -73,28 +66,37 @@
   labelTheme();
 
   // ---------- overview ----------
-  const OV = { scope: "all", data: null, busy: false, timer: null, user: null };
+  const OV = { scope: "all", data: null, needs: null, busy: false, timer: null, user: null };
   const n = (v) => Number(v || 0).toLocaleString();
   const SERIES = [
     { key: "ok", label: "Gateway", color: "var(--series-1)" },
-    { key: "mcp", label: "MCP", color: "var(--series-3)" },
+    { key: "mcp", label: "AI apps (MCP)", color: "var(--series-light)" },
     { key: "blocked", label: "Gateway blocked", color: "var(--status-warning)" },
     { key: "failed", label: "Gateway failed", color: "var(--status-critical)" }
   ];
 
-  function tile(label, value, sub, extra = "") {
-    return `<div class="kpi"><div class="kpi-top"><span class="stat-label">${escapeHtml(label)}</span>${extra}</div><div class="kpi-num">${value}</div><div class="stat-sub">${sub}</div></div>`;
+  // Home's heading is its finding; every other page has its name
+  function headline() {
+    const view = views.find((v) => !v.hidden);
+    const d = view.dataset.view === "overview" ? OV.data : null;
+    $("viewTitle").textContent = !d ? view.dataset.title : d.range.values ? `${n(d.range.values)} ${d.range.values === 1 ? "value" : "values"} kept private` : "Nothing hidden yet";
+    if (!d) return void ($("viewSub").textContent = view.dataset.sub || "");
+    const say = (at, month = "long") => at.toLocaleDateString("en-GB", { day: "numeric", month });
+    const [from, to] = [d.daily[0].day, d.daily.at(-1).day].map((day) => new Date(`${day}T00:00:00`));
+    const start = from.getMonth() === to.getMonth() ? from.getDate() : say(from);
+    const since = new Date(d.since);
+    const k = OV.needs;
+    $("viewSub").textContent = [
+      `${start} to ${say(to)}.`,
+      since > from ? `Gateway counts began on ${say(since)}.` : "",
+      k === null ? "" : `${["Nothing", "One thing", "Two things", "Three things", "Four things"][k] ?? `${k} things`} ${k < 2 ? "needs" : "need"} you.`
+    ].filter(Boolean).join(" ");
   }
 
   function renderKpis(d) {
     const r = d.range;
-    const period = `last ${d.daily.length} days`;
-    $("ovKpis").innerHTML = [
-      tile("Requests", n(r.calls), `${n(r.calls - r.mcp)} gateway · ${n(r.mcp)} MCP`),
-      tile("Values hidden", n(r.values), "before anything reached an AI"),
-      tile("Blocked", n(r.blocked), `by your rules, ${period}`),
-      tile("Failed", n(r.failed), r.calls ? `${((r.failed / r.calls) * 100).toFixed(1)}% of requests` : period)
-    ].join("");
+    const figures = [["Requests", r.calls], ["Answered", r.calls - r.blocked - r.failed], ["Blocked by your rules", r.blocked], ["Failed", r.failed]];
+    $("ovKpis").innerHTML = figures.map(([label, v]) => `<div class="kpi"><div class="stat-label">${label}</div><div class="kpi-num">${n(v)}</div></div>`).join("");
   }
 
   function renderTypes(d) {
@@ -103,7 +105,7 @@
     if (rest) rows.push({ label: "Other", count: rest });
     const max = Math.max(1, ...rows.map((t) => t.count));
     $("ovTypes").innerHTML = rows.length
-      ? rows.map((t) => `<div class="ov-bar"><span>${escapeHtml(t.label)}</span>${share(t.count, max)}<b>${n(t.count)}</b></div>`).join("")
+      ? rows.map((t) => `<div class="ov-bar"><span>${escapeHtml(t.label)}</span><b>${n(t.count)}</b>${share(t.count, max)}</div>`).join("")
       : `<div class="viz-empty">Nothing hidden in this period.</div>`;
   }
 
@@ -122,17 +124,36 @@
     const admin = u?.role === "admin";
     const [requests, review] = admin ? await Promise.all([getJson("/api/access-requests"), getJson("/api/review?status=open")]) : [null, null];
     const items = [];
-    const add = (level, title, sub, href, action, opens) => items.push({ level, title, sub, href, action, opens });
+    const add = (title, sub, href, action, opens) => items.push({ title, sub, href, action, opens });
     if (admin && u.id !== "local" && u.via !== "sso" && !u.twoStep)
-      add("critical", "Your admin account has one sign-in step", "Anyone with the password can get in.", "#account", "Turn on second step", "twoStepBox");
-    if (requests?.requests?.length) add("warning", `${n(requests.requests.length)} waiting for access`, "People who asked to try it.", "#account", "See them");
-    if (review?.counts?.open) add("warning", `${n(review.counts.open)} ${review.counts.open === 1 ? "word" : "words"} the detector was unsure about`, "Decide: hide or leave.", "#review", "Review");
-    if (d.range.blocked) add("warning", `${n(d.range.blocked)} ${d.range.blocked === 1 ? "request was" : "requests were"} blocked`, `By your rules, last ${d.daily.length} days.`, "#traffic", "See them");
-    $("ovNeedsCard").hidden = !items.length;
-    $("ovNeeds").innerHTML = items
-      .map((i, k) => `<div class="ov-need"><i style="background:var(--status-${i.level})"></i><div><b>${escapeHtml(i.title)}</b><div class="cell-sub">${escapeHtml(i.sub)}</div></div><a class="btn small${k ? "" : " primary"}" href="${i.href}"${i.opens ? ` data-opens="${i.opens}"` : ""}>${escapeHtml(i.action)}</a></div>`)
-      .join("");
+      add("Your admin account has one sign-in step", "Anyone with the password can get in.", "#account", "Turn on second step", "twoStepBox");
+    const asking = requests?.requests ?? [];
+    if (requests?.emails && asking.length < 4) for (const r of asking) items.push({ title: `${r.email} asked for access`, sub: r.note || `Asked ${ago(r.at)}.`, request: r });
+    else if (asking.length) add(`${n(asking.length)} waiting for access`, "People who asked to try it.", "#account", "See them");
+    if (review?.counts?.open) add(`${n(review.counts.open)} ${review.counts.open === 1 ? "word" : "words"} the detector was unsure about`, "Decide: hide or leave.", "#review", "Review");
+    if (d.range.blocked) add(`${n(d.range.blocked)} ${d.range.blocked === 1 ? "request was" : "requests were"} blocked`, `By your rules, last ${d.daily.length} days.`, "#traffic", "See them");
+    OV.needs = items.length;
+    headline();
+    const button = (i, k) =>
+      i.request
+        ? `<div class="btn-row"><button class="btn${k ? "" : " primary"}" type="button" data-answer="yes" data-id="${escapeHtml(i.request.id)}" data-email="${escapeHtml(i.request.email)}">Approve</button><button class="btn" type="button" data-answer="no" data-id="${escapeHtml(i.request.id)}" data-email="${escapeHtml(i.request.email)}">Decline</button></div>`
+        : `<a class="btn${k ? "" : " primary"}" href="${i.href}"${i.opens ? ` data-opens="${i.opens}"` : ""}>${escapeHtml(i.action)}</a>`;
+    const html = items.map((i, k) => `<div class="ov-need"><div><b>${escapeHtml(i.title)}</b><div class="cell-sub">${escapeHtml(i.sub)}</div></div>${button(i, k)}</div>`).join("");
+    if (html !== OV.needsHtml) $("ovNeeds").innerHTML = OV.needsHtml = html; // the same list again keeps its focus
+    $("ovNeedsCard").hidden = !items.length && !$("ovNeedsNote").textContent;
   }
+
+  // answering a request here is the same as on the Settings page (answerRequest in app.js)
+  $("ovNeeds").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-answer]");
+    if (!b) return;
+    const said = await answerRequest(b.dataset.id, b.dataset.email, b.dataset.answer === "yes");
+    if (!said) return;
+    $("ovNeedsNote").textContent = said;
+    loadAccessRequests();
+    loadUsers();
+    if (OV.data) renderNeeds(OV.data);
+  });
 
   // a warning about a folded section unfolds it, once its page is showing
   $("ovNeeds")?.addEventListener("click", (e) => {
@@ -147,24 +168,26 @@
   });
 
   // ---------- latest activity: gateway and MCP together ----------
-  const RESULT = { ok: ["good", "Protected"], blocked: ["warning", "Blocked"], denied: ["warning", "Blocked"], guardrail_blocked: ["warning", "Blocked"], error: ["critical", "Failed"], refused: ["critical", "Bad key"] };
+  const RESULT = { ok: "Answered", blocked: "Blocked by a rule", denied: "Blocked by a rule", guardrail_blocked: "Blocked by a rule", error: "Failed", refused: "Wrong key" };
+  const clock = (iso) => {
+    const at = new Date(iso);
+    return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : at.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  };
 
   async function renderLatest() {
-    const all = OV.scope === "all" ? 1 : 0;
-    const [gw, mcp] = await Promise.all([getJson(`/api/gateway/traffic?limit=8&all=${all}`), getJson(`/api/mcp/activity?all=${all}`)]);
+    const everyone = OV.data.scope === "everyone";
+    const all = everyone ? 1 : 0;
+    const [gw, mcp] = await Promise.all([getJson(`/api/gateway/traffic?limit=6&all=${all}`), getJson(`/api/mcp/activity?all=${all}`)]);
     const rows = [
-      ...(gw?.calls ?? []).map((c) => ({ at: c.at, status: c.status, via: "Gateway", app: c.keyName ?? "no valid key", what: c.blockedBy ?? c.model ?? "", hidden: c.replaced })),
-      ...(mcp?.calls ?? []).slice(0, 8).map((c) => ({ at: c.at, status: c.outcome, via: "MCP", app: c.key, what: c.tool, hidden: c.hidden }))
+      ...(gw?.calls ?? []).map((c) => ({ at: c.at, status: c.status, user: c.user, app: c.keyName ?? "Unknown app", hidden: c.replaced })),
+      ...(mcp?.calls ?? []).slice(0, 6).map((c) => ({ at: c.at, status: c.outcome, user: c.user, app: c.key, hidden: c.hidden }))
     ]
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-      .slice(0, 8);
+      .slice(0, 6);
     $("ovLatest").innerHTML = rows.length
-      ? `<div class="table-scroll"><table class="data-table compact"><thead><tr><th>When</th><th>Result</th><th>Came through</th><th>App</th><th>What</th><th class="num">Values hidden</th></tr></thead><tbody>${rows
-          .map((r) => {
-            const [kind, label] = RESULT[r.status] ?? ["warning", r.status];
-            return `<tr><td class="cell-sub">${escapeHtml(ago(r.at))}</td><td>${statusChip(kind, label)}</td><td>${r.via}</td><td>${escapeHtml(r.app)}</td><td>${escapeHtml(r.what)}</td><td class="num">${n(r.hidden)}</td></tr>`;
-          })
-          .join("")}</tbody></table></div>`
+      ? `<table class="data-table compact"><thead><tr><th>Time</th><th>App</th>${everyone ? '<th class="who">Person</th>' : ""}<th class="num">Hidden</th><th>Result</th></tr></thead><tbody>${rows
+          .map((r) => `<tr><td>${clock(r.at)}</td><td>${escapeHtml(r.app)}</td>${everyone ? `<td class="who">${escapeHtml(r.user)}</td>` : ""}<td class="num">${n(r.hidden)}</td><td${r.status === "ok" ? "" : ' class="bad-num"'}>${escapeHtml(RESULT[r.status] ?? r.status)}</td></tr>`)
+          .join("")}</tbody></table>`
       : `<div class="viz-empty">Nothing yet since the server started.</div>`;
   }
 
@@ -209,7 +232,7 @@
     const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Requests per day" });
     for (const t of ticks) {
       svg.appendChild(svgEl("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--viz-axis)" : "var(--viz-grid)", "stroke-width": 1 }));
-      svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 12, fill: "var(--muted)" }, fmtTick(t)));
+      svg.appendChild(svgEl("text", { x: m.left - 6, y: y(t) + 3.5, "text-anchor": "end", "font-size": 13, fill: "var(--muted)" }, fmtTick(t)));
     }
     const every = Math.ceil(rows.length / Math.max(1, Math.floor(iw / 56)));
     rows.forEach((r, i) => {
@@ -228,14 +251,14 @@
         if (h > 0.5) g.appendChild(svgEl("path", { d: barPath(x, y1 + (top ? 0 : 1.5), barW, h, top, "up"), fill: s.color }));
       });
       const date = new Date(`${r.day}T00:00:00`);
-      const label = date.toLocaleDateString([], { month: "short", day: "numeric" });
+      const label = date.toLocaleDateString("en-GB", { month: "short", day: "numeric" });
       if (i % every === 0 || i === rows.length - 1) {
-        svg.appendChild(svgEl("text", { x: m.left + band * i + band / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: i === rows.length - 1 ? "var(--text)" : "var(--muted)" }, i === rows.length - 1 ? "Today" : label));
+        svg.appendChild(svgEl("text", { x: m.left + band * i + band / 2, y: H - 6, "text-anchor": "middle", "font-size": 13, fill: i === rows.length - 1 ? "var(--text)" : "var(--muted)" }, i === rows.length - 1 ? "Today" : label));
       }
       const hit = svgEl("rect", { x: m.left + band * i, y: m.top, width: band, height: ih + m.bottom - 4, class: "hit" });
       hit.addEventListener("mousemove", (e) => {
         hover.classList.add("on");
-        showTooltip(e, date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }), [
+        showTooltip(e, date.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" }), [
           { label: "Requests", value: n(r.calls + r.mcp) },
           ...SERIES.map((s) => ({ label: s.label, value: n(r[s.key]), color: s.color })),
           { label: "Service unavailable (503)", value: n(r.unavailable) },
@@ -301,8 +324,7 @@
     renderTables(d);
     renderNeeds(d);
     renderLatest();
-    const since = new Date(d.since);
-    $("ovSince").textContent = `Counting since ${since.toLocaleDateString([], { month: "short", day: "numeric" })}`;
+    headline();
   }
 
   async function loadOverview() {
@@ -329,7 +351,6 @@
     $("ovScope").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     loadOverview();
   });
-  $("ovRefreshBtn").addEventListener("click", loadOverview);
   $("ovDays").addEventListener("change", loadOverview);
   $("ovReportBtn").addEventListener("click", downloadReport);
   let resizeT = null;
