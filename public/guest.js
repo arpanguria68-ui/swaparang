@@ -162,6 +162,7 @@
     GUEST.on = true;
     GUEST.prices = me.guest.prices;
     document.body.classList.add("guest");
+    document.documentElement.classList.remove("signing-in");
     document.querySelectorAll(".not-guest").forEach((el) => (el.hidden = true));
     document.querySelectorAll(".guest-only").forEach((el) => (el.hidden = false));
     $("guestBudget").hidden = false;
@@ -191,6 +192,7 @@
   $("guestSignIn")?.addEventListener("click", () => askToSignIn("Sign in with your account. Ask the service's admin if you don't have one."));
   $("authGuestBack")?.addEventListener("click", () => {
     $("authOverlay").hidden = true;
+    document.querySelector(".shell").inert = false;
   });
 
   // Settings

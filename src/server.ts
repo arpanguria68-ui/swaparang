@@ -3,6 +3,7 @@ import "./legacy-names.js"; // first: old CLOAK_* settings are adopted before an
 import { AccessRequests, cleanEmail } from "./access-requests.js";
 import { inviteEmail, requestNotifier, resendFromEnv, type SendEmail } from "./email.js";
 import { pathOrLegacy } from "./legacy-names.js";
+import { entryPage, escapeHtml } from "./entry-page.js";
 import { mountLegal } from "./legal.js";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -750,9 +751,10 @@ export function createApp(opts?: {
 
   if (ssoProviders.length) {
     const ssoPage = (status: number, res: Response, title: string, body: string, refreshTo?: string) => {
-      const e = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
       res.status(status).type("html").setHeader("Cache-Control", "no-store");
-      res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">${refreshTo ? `<meta http-equiv="refresh" content="0;url=${e(refreshTo)}">` : ""}<title>${e(title)}</title><style>body{font:15px system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0}div{max-width:420px;padding:24px;border:1px solid #30363d;border-radius:10px;background:#161b22}a{color:#58a6ff}</style></head><body><div><h1 style="font-size:18px">${e(title)}</h1><p>${e(body)}</p><p><a href="${e(refreshTo ?? "/")}">${refreshTo ? "Continue" : "Back to Swaparang"}</a></p></div></body></html>`);
+      const [to, label] = refreshTo ? [refreshTo, "Continue"] : status === 202 ? ["/", "Go to the front page"] : ["/signin", "Back to sign in"];
+      const head = `<meta name="referrer" content="no-referrer">${refreshTo ? `<meta http-equiv="refresh" content="0;url=${escapeHtml(refreshTo)}">` : ""}`;
+      res.send(entryPage(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p><a class="entry-btn" href="${escapeHtml(to)}">${label}</a>`, head));
     };
     const origin = (req: Request) => publicUrl() ?? `${req.protocol}://${req.headers.host}`;
     const start = (p: SsoProvider) => async (req: Request, res: Response) => {

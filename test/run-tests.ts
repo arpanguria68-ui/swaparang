@@ -2194,6 +2194,8 @@ test("44. OAuth 2.1 for MCP connectors: discovery, registration, sign-in + conse
     // 3. not signed in: the sign-in page; signed in: consent -> code
     const anon = await (await fetch(authorizeUrl(pkce().challenge, "s"))).text();
     assert.match(anon, /Sign in to Swaparang/);
+    assert.match(anon, /href="\/entry\.css"/);
+    assert.doesNotMatch(anon, /<script(?![^>]*src=)/); // the security policy refuses inline scripts
     const p1 = pkce();
     const loc1 = await getCode(p1.challenge);
     assert.equal(loc1.origin + loc1.pathname, REDIRECT);
@@ -6340,8 +6342,9 @@ test("114. Front page: signed-out visitors can ask for access; only admins read 
     assert.equal(front.headers.get("cache-control"), "private, no-store");
     assert.match(front.headers.get("vary") ?? "", /Cookie/i);
     assert.doesNotMatch(front.text, /<script(?![^>]*src=)/); // the page's security policy refuses inline scripts
-    // its font comes from this server, never from an outside one
-    const css = (await call("/landing.css")).text;
+    // the ways in share one style; fonts come from this server, never from an outside one
+    for (const url of ["/signin", "/invite"]) assert.match((await call(url)).text, /href="\/entry\.css"[^]*class="entry"/, url);
+    const css = (await call("/landing.css")).text + (await call("/entry.css")).text;
     assert.doesNotMatch(css, /url\(["']?(?:https?:)?\/\//);
     for (const [, file] of css.matchAll(/url\("([^"]+\.woff2)"\)/g)) assert.match((await fetch(at() + file)).headers.get("content-type") ?? "", /woff2/);
     assert.ok(isApp((await call("/", bob)).text));

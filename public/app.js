@@ -1817,9 +1817,12 @@ function showAuth(mode, hint = "") {
   if (!overlay || !overlay.hidden) return;
   const setup = mode === "setup";
   const change = mode === "change"; // signed in with a temporary password: choose your own
-  document.getElementById("authTitle").textContent = setup ? "Create the admin account" : change ? "Choose your password" : "Sign in";
+  const out = location.hash === "#signed-out"; // where Sign out leads
+  if (out) history.replaceState(null, "", location.pathname);
+  document.querySelector(".shell").inert = true;
+  document.getElementById("authTitle").textContent = setup ? "Create the admin account" : change ? "Choose your password" : out ? "You're signed out" : "Sign in";
   document.getElementById("authHint").textContent =
-    hint || (setup ? "First run: this account manages users and the organisation guardrails." : "This workbench holds the de-anonymisation vault, so it needs an account.");
+    hint || (setup ? "First run: this account manages people and the protection rules for everyone." : out ? "Sign in again when you want to carry on." : "Use your Swaparang account.");
   document.getElementById("authConfirmWrap").hidden = !setup && !change;
   document.getElementById("authPass").autocomplete = setup || change ? "new-password" : "current-password";
   document.getElementById("authPassLabel").textContent = change ? "New password (at least 10 characters)" : "Password";
@@ -1893,6 +1896,7 @@ for (const id of ["authUser", "authPass"]) {
 for (const id of ["logoutBtn", "authSignOut"]) {
   document.getElementById(id)?.addEventListener("click", async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    history.replaceState(null, "", "/signin#signed-out");
     window.location.reload();
   });
 }
@@ -2747,7 +2751,7 @@ async function initAuth() {
         .map((p) => {
           const q = new URLSearchParams({ return: location.pathname + location.hash });
           if (invite) q.set("invite", invite);
-          return `<a class="btn${providers.length === 1 ? " primary" : ""}" href="${escapeHtml(p.start)}?${q}">${escapeHtml(p.label)}</a>`;
+          return `<a class="entry-btn${providers.length === 1 ? "" : " quiet"}" href="${escapeHtml(p.start)}?${q}">${escapeHtml(p.label)}</a>`;
         })
         .join("");
       document.getElementById("authSsoWrap").hidden = false;

@@ -1,0 +1,68 @@
+/* The ways in: sign in, signed out, invite, connect an AI app (landing.css is the front page in the same style).
+   Everything hangs on .entry, so the workbench can show it over its own styles. */
+/* Gabarito, SIL Open Font License 1.1 (fonts/OFL.txt) */
+@font-face { font-family: Gabarito; font-weight: 400 600; font-display: swap; src: url("/fonts/gabarito-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Gabarito; font-weight: 400 600; font-display: swap; src: url("/fonts/gabarito-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+.entry { --ink: #111827; --muted: #586174; --accent: #2f55d4; --pale: #dbe5ff; --edge: #7c8699; --bad: #b42318;
+  color-scheme: light; box-sizing: border-box; margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); background: #fff; color: var(--ink);
+  font: 400 1.0625rem/1.5 Gabarito, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+.entry * { box-sizing: border-box; }
+.entry [hidden] { display: none !important; }
+/* over the workbench: solid, so nothing of the last session shows through */
+#authOverlay { position: fixed; inset: 0; z-index: 100; overflow-y: auto; }
+/* on the way to the form, the workbench behind it never flashes up */
+.signing-in .shell { visibility: hidden; }
+
+.entry-main { display: grid; grid-template-rows: auto 1fr auto; gap: 32px; padding: 20px clamp(20px, 4vw, 64px); min-width: 0; }
+.entry-mark { justify-self: start; display: inline-flex; align-items: center; gap: 9px; padding-block: 8px; color: var(--ink); font-weight: 600; font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.02em; text-decoration: none; }
+.entry-mark svg { width: 25px; height: 27px; fill: none; stroke-width: 11; stroke-linecap: round; }
+.entry .a { stroke: var(--accent); }
+.entry .b { stroke: var(--ink); }
+.entry-box { align-self: center; justify-self: center; width: min(420px, 100%); display: grid; gap: 14px; }
+.entry :is(h1, h2) { margin: 0; color: var(--ink); font-size: clamp(2.125rem, 1.5rem + 1.6vw, 3rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.entry p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
+.entry b { font-weight: 600; }
+.entry a { color: inherit; text-underline-offset: 0.18em; }
+.entry form { display: grid; gap: 14px; }
+.entry-field { display: grid; gap: 6px; }
+.entry-field label { font-size: 1rem; font-weight: 500; color: var(--ink); }
+.entry-field input { width: 100%; min-height: 54px; padding: 0 22px; border: 1.5px solid var(--edge); border-radius: 99px; background: #fff; color: var(--ink); font: inherit; }
+.entry-field input:focus { outline: 3px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.entry-field input[readonly] { background: #f1f3f7; border-color: transparent; }
+.entry-btn { width: 100%; min-height: 54px; display: flex; align-items: center; justify-content: center; padding: 8px 24px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; font: inherit; font-weight: 500; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+.entry a.entry-btn { color: #fff; }
+.entry-btn:hover { background: #26324a; }
+.entry-btn:active { transform: scale(0.97); }
+.entry-btn[disabled] { cursor: progress; }
+.entry :is(.entry-btn.quiet, .entry-sso:not([hidden]) ~ .entry-btn, .entry-sso:not([hidden]) ~ form .entry-btn) { background: var(--pale); color: var(--ink); }
+.entry :is(.entry-btn.quiet, .entry-sso:not([hidden]) ~ .entry-btn, .entry-sso:not([hidden]) ~ form .entry-btn):hover { background: #c6d5ff; }
+.entry :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.entry-sso, .entry-sso > div { display: grid; gap: 10px; }
+.entry-sso p { text-align: center; color: var(--muted); }
+.entry-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.entry-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.entry-list li { padding: 14px 20px; border-radius: 24px; background: #f1f3f7; overflow-wrap: anywhere; }
+.entry-err { color: var(--bad); font-weight: 500; }
+.entry p:empty { display: none; }
+.entry-small { font-size: 0.9375rem; color: var(--muted); }
+.entry-foot { display: flex; gap: 20px; font-size: 0.9375rem; color: var(--muted); }
+.entry-foot a { padding-block: 10px; }
+
+/* the logo's S: the way a reply travels, from the stand-in the AI saw to the name you read */
+.entry-art { display: none; }
+@media (min-width: 900px) {
+  .entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .entry-art { display: block; position: sticky; top: 12px; height: calc(100vh - 24px); margin: 12px 12px 12px 0; border-radius: clamp(28px, 3.4vw, 56px); background: var(--pale); overflow: hidden; }
+  .entry-art svg { display: block; width: 100%; height: 100%; }
+  .entry-art path { fill: none; stroke-width: 32.1; }
+  .entry-art text { fill: #fff; font-weight: 600; font-size: 8.4px; letter-spacing: -0.02em; }
+  .entry-art .says { font-weight: 400; font-size: 3.6px; letter-spacing: 0; }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+  .entry-art path { animation: entry-draw 700ms cubic-bezier(0.6, 0, 0.3, 1) backwards; }
+  .entry-art .b { animation-delay: 550ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  .entry-art text { animation: entry-in 300ms 350ms ease-out backwards; }
+  .entry-art .b ~ text { animation-delay: 1000ms; }
+}
+@keyframes entry-draw { from { stroke-dasharray: 1 3; stroke-dashoffset: 1; } to { stroke-dasharray: 1 3; stroke-dashoffset: 0; } }
+@keyframes entry-in { from { opacity: 0; } }

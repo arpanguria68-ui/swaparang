@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { type Express, type Request, type Response } from "express";
 import { LoginThrottle } from "./auth.js";
+import { entryPage, escapeHtml as esc } from "./entry-page.js";
 import { isGatewayKey, type GatewayStore } from "./gateway-store.js";
 import { trimTrailingSlashes } from "./text-util.js";
 
@@ -61,7 +62,6 @@ interface Refresh {
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 const b64url = (buf: Buffer) => buf.toString("base64url");
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** https, loopback http, or a native app's custom scheme; never script or data URLs */
 export function validRedirectUri(u: unknown): boolean {
@@ -178,13 +178,7 @@ export function mountOAuth(app: Express, deps: OAuthDeps): { origin: (req: Reque
   });
 
   // ------------------------------------------------------------- authorize (browser)
-  const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${esc(title)}</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}
-.card{max-width:420px;width:100%;background:#161b22;border:1px solid #30363d;border-radius:12px;padding:24px}
-h1{font-size:18px;margin:0 0 12px}p{color:#9da7b3;margin:8px 0}label{display:block;margin:12px 0 4px;font-size:13px}
-input{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#e6edf3}
-.row{display:flex;gap:8px;margin-top:18px}button,.btn{flex:1;padding:10px;border-radius:8px;border:1px solid #30363d;background:#21262d;color:#e6edf3;font:inherit;cursor:pointer}
-button.primary{background:#238636;border-color:#2ea043}.err{color:#f85149;min-height:1.4em}code{color:#e6edf3}.legal{margin-top:16px;font-size:12px;text-align:center}.legal a{color:#9da7b3}</style></head><body><div class="card">${body}<p class="legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p></div></body></html>`;
+  const page = (title: string, body: string) => entryPage(title, body, `<meta name="referrer" content="same-origin">`);
 
   const authorizeParams = (q: Record<string, unknown>) => {
     const client = clients[String(q.client_id ?? "")];
@@ -208,26 +202,26 @@ button.primary{background:#238636;border-color:#2ea043}.err{color:#f85149;min-he
     if (!user) {
       const sso = deps.ssoProviders ?? [];
       const buttons = sso
-        .map((b) => `<div class="row"><a class="btn${sso.length === 1 ? " primary" : ""}" style="flex:1;text-align:center;text-decoration:none" href="${esc(b.startPath)}?return=${encodeURIComponent(req.originalUrl)}">${esc(b.label)}</a></div>`)
+        .map((b) => `<a class="entry-btn${sso.length === 1 ? "" : " quiet"}" href="${esc(b.startPath)}?return=${encodeURIComponent(req.originalUrl)}">${esc(b.label)}</a>`)
         .join("");
       res.send(page("Sign in to Swaparang", `<h1>Sign in to Swaparang</h1><p><b>${esc(p.client.client_name)}</b> wants to use Swaparang on your behalf.</p>
-${buttons}${buttons ? `<p style="text-align:center;margin:14px 0 6px">or with a Swaparang password</p>` : ""}
-<form id="f"><label for="u">Username</label><input id="u" autocomplete="username" required><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
-<div id="cw" hidden><label for="c">Code from your authenticator app, or a recovery code</label><input id="c" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40"></div>
-<p class="err" id="e" role="alert"></p><div class="row"><button class="${buttons ? "" : "primary"}" type="submit">Sign in</button></div></form>
+${buttons ? `<div class="entry-sso"><div>${buttons}</div><p>or with a Swaparang password</p></div>` : ""}
+<form id="f"><div class="entry-field"><label for="u">Username</label><input id="u" autocomplete="username" required></div><div class="entry-field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
+<div id="cw" class="entry-field" hidden><label for="c">Code from your authenticator app, or a recovery code</label><input id="c" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40"></div>
+<p class="entry-err" id="e" role="alert"></p><button class="entry-btn" type="submit">Sign in</button></form>
 <script src="/oauth-login.js"></script>`));
       return;
     }
     if (user.mustChangePassword) {
-      res.send(page("Choose your password", `<h1>Choose your password</h1><p>Signed in as <b>${esc(user.username)}</b>. The password you were given was temporary, so pick your own (at least 10 characters).</p>
-<form id="n"><label for="n1">New password</label><input id="n1" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><label for="n2">Repeat new password</label><input id="n2" type="password" autocomplete="new-password" maxlength="200" required>
-<p class="err" id="e" role="alert"></p><div class="row"><button class="primary" type="submit">Save and continue</button></div></form>
+      res.send(page("Choose your password", `<h1>Choose your password</h1><p>Signed in as <b>${esc(user.username)}</b>. The password you were given was temporary, so pick your own.</p>
+<form id="n"><div class="entry-field"><label for="n1">New password (at least 10 characters)</label><input id="n1" type="password" autocomplete="new-password" minlength="10" maxlength="200" required></div><div class="entry-field"><label for="n2">Repeat new password</label><input id="n2" type="password" autocomplete="new-password" maxlength="200" required></div>
+<p class="entry-err" id="e" role="alert"></p><button class="entry-btn" type="submit">Save and continue</button></form>
 <script src="/oauth-login.js"></script>`));
       return;
     }
     const connections = deps.store.usableConnections(user.id);
     if (connections.length === 0) {
-      res.status(400).send(page("No connection", `<h1>No model connection yet</h1><p>Ask an administrator to add a connection on the Gateway card, then connect again.</p>`));
+      res.status(400).send(page("No connection", `<h1>No model connection yet</h1><p>Ask an administrator to add an AI service on the Access page, then connect again.</p>`));
       return;
     }
     const csrf = b64url(crypto.randomBytes(18));
@@ -236,10 +230,11 @@ ${buttons}${buttons ? `<p style="text-align:center;margin:14px 0 6px">or with a 
     const hidden = Object.entries({ client_id: p.client.client_id, redirect_uri: p.redirectUri, code_challenge: p.challenge, state: p.state ?? "", resource: p.resource ?? "", csrf })
       .map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
     res.send(page("Allow access", `<h1>Allow ${esc(p.client.client_name)}?</h1>
-<p>Signed in as <b>${esc(user.username)}</b>. It will get its own Swaparang key on your account: your monthly quota applies, its calls are metered, and you can revoke it any time on the Gateway card.</p>
-<p>Personal data in your files and in its tool results is swapped for fakes before the AI sees it.</p>
-<p>You'll return to <code>${esc(back.protocol === "https:" || back.protocol === "http:" ? back.host : back.protocol)}</code>.</p>
-<form method="post" action="/oauth/authorize">${hidden}<div class="row"><button name="decision" value="deny" type="submit">Deny</button><button class="primary" name="decision" value="allow" type="submit">Allow</button></div></form>`));
+<p>It will use Swaparang as <b>${esc(user.username)}</b>.</p>
+<ul class="entry-list"><li>Personal data in your files and in its tool results is swapped for stand-ins before the AI sees it.</li>
+<li>It gets its own Swaparang key on your account, and its calls count towards your monthly allowance. You can revoke the key at any time on the Access page.</li>
+<li>You'll return to <b>${esc(back.protocol === "https:" || back.protocol === "http:" ? back.host : back.protocol)}</b>.</li></ul>
+<form method="post" action="/oauth/authorize">${hidden}<div class="entry-row"><button class="entry-btn quiet" name="decision" value="deny" type="submit">Deny</button><button class="entry-btn" name="decision" value="allow" type="submit">Allow</button></div></form>`));
   });
 
   const pendingCsrf = new Map<string, { userId: string; expires: number }>();

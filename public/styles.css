@@ -433,9 +433,6 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--a
 #tsQr { width: 220px; height: 220px; background: #fff; border-radius: 8px; flex: none; } /* white in both themes: cameras need dark on light */
 #tsSecret { display: block; overflow-wrap: anywhere; user-select: all; font-size: 14px; }
 #tsCodes { columns: 2; max-width: 320px; margin: 0; font-size: 15px; line-height: 1.8; user-select: all; }
-.auth-sso { display: flex; flex-direction: column; }
-.auth-or { margin-top: 12px; text-align: center; color: var(--muted); font-size: 13px; }
-.auth-sso .btn { text-decoration: none; }
 .guard-section { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--text); }
 .guard-note { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
 .guard-rule.locked { opacity: 0.85; }
@@ -519,17 +516,12 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--a
 .review-crop { display: block; max-width: 260px; max-height: 64px; border: 1px solid var(--border); border-radius: 4px; background: #fff; image-rendering: auto; }
 .review-fix { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .review-fix input { min-width: 140px; flex: 1 1 100%; font-size: 12px; }
-.auth-sso-buttons { display: grid; gap: 8px; }
-.auth-sso-buttons .btn { text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .usage-bar { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 12px; }
 .usage-bar-fill { height: 100%; background: var(--accent, #2f6feb); transition: width 0.3s ease; }
 .usage-bar-fill.warn { background: var(--warn-ink, #b7791f); }
 .usage-bar-fill.bad { background: var(--danger, #d1242f); }
 .row-off td { color: var(--muted); }
 .text-bad { color: var(--danger, #d1242f); }
-
-.auth-legal { margin: 14px 0 0; text-align: center; font-size: 12px; color: var(--muted, #6b7280); }
-.auth-legal a { color: inherit; }
 
 /* Documents in images */
 .doc-table td { vertical-align: top; }

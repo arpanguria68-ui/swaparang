@@ -6,6 +6,7 @@
   <title>Swaparang</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/entry.css" />
   <script src="/theme.js"></script>
 </head>
 <body>
@@ -1125,33 +1126,28 @@
 </div>
   <div class="viz-tooltip" id="vizTooltip" role="tooltip" hidden></div>
 
-  <div id="authOverlay" class="auth-overlay" hidden>
-    <form id="authForm" class="auth-card" aria-labelledby="authTitle">
-      <div class="logo"><svg viewBox="8 6 48 52" aria-hidden="true"><path class="a" d="M50 12H24a10 10 0 0 0 0 20h8"/><path class="b" d="M14 52h26a10 10 0 0 0 0-20h-8"/></svg>swaparang</div>
+  <div id="authOverlay" class="entry" role="dialog" aria-modal="true" aria-labelledby="authTitle" hidden>
+    <div class="entry-main">
+    <a class="entry-mark" href="/"><svg viewBox="8 6 48 52" aria-hidden="true"><path class="a" d="M50 12H24a10 10 0 0 0 0 20h8"/><path class="b" d="M14 52h26a10 10 0 0 0 0-20h-8"/></svg>swaparang</a>
+    <form id="authForm" class="entry-box">
       <h2 id="authTitle">Sign in</h2>
-      <p id="authHint" class="subtitle"></p>
-      <label class="field-label" for="authUser">Username</label>
-      <input id="authUser" autocomplete="username" required maxlength="32" />
-      <label class="field-label" for="authPass" id="authPassLabel">Password</label>
-      <input id="authPass" type="password" autocomplete="current-password" required maxlength="200" />
-      <div id="authConfirmWrap" hidden>
-        <label class="field-label" for="authPass2">Repeat password</label>
-        <input id="authPass2" type="password" autocomplete="new-password" maxlength="200" />
+      <p id="authHint"></p>
+      <div id="authSsoWrap" class="entry-sso" hidden>
+        <div id="authSsoButtons"></div>
+        <p>or with a Swaparang password</p>
       </div>
-      <div id="authCodeWrap" hidden>
-        <label class="field-label" for="authCode">Code from your authenticator app, or a recovery code</label>
-        <input id="authCode" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" />
-      </div>
-      <div id="authError" class="guard-error" role="alert"></div>
-      <button id="authSubmit" class="btn primary" type="submit">Sign in</button>
-      <div id="authSsoWrap" class="auth-sso" hidden>
-        <span class="auth-or">or</span>
-        <div id="authSsoButtons" class="auth-sso-buttons"></div>
-      </div>
-      <button id="authSignOut" class="btn" type="button" hidden>Sign out</button>
-      <button id="authGuestBack" class="btn" type="button" hidden>Keep trying as a guest</button>
-      <p class="auth-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+      <div class="entry-field"><label for="authUser">Username</label><input id="authUser" autocomplete="username" required maxlength="32" /></div>
+      <div class="entry-field"><label for="authPass" id="authPassLabel">Password</label><input id="authPass" type="password" autocomplete="current-password" required maxlength="200" /></div>
+      <div class="entry-field" id="authConfirmWrap" hidden><label for="authPass2">Repeat password</label><input id="authPass2" type="password" autocomplete="new-password" maxlength="200" /></div>
+      <div class="entry-field" id="authCodeWrap" hidden><label for="authCode">Code from your authenticator app, or a recovery code</label><input id="authCode" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" /></div>
+      <p id="authError" class="entry-err" role="alert"></p>
+      <button id="authSubmit" class="entry-btn" type="submit">Sign in</button>
+      <button id="authSignOut" class="entry-btn quiet" type="button" hidden>Sign out</button>
+      <button id="authGuestBack" class="entry-btn quiet" type="button" hidden>Keep trying as a guest</button>
     </form>
+    <p class="entry-foot"><a href="/privacy" target="_blank" rel="noopener">Privacy</a><a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+    </div>
+    <div class="entry-art" aria-hidden="true"><svg viewBox="0 0 100 118"><path class="a" pathLength="1" d="M400 16H40A21.5 21.5 0 0 0 40 59H50.4"/><text class="says" x="37" y="12.5">The AI writes</text><text x="37" y="21.5">Diya Gupta</text><path class="b" pathLength="1" d="M50 59H60A21.5 21.5 0 0 1 60 102H-300"/><text class="says" x="12" y="98.5">You read</text><text x="12" y="107.5">Meera Nair</text></svg></div>
   </div>
 
   <script src="/ask.js"></script>
