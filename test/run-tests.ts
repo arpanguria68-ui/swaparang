@@ -11293,7 +11293,7 @@ test("228. The attack-check service answers in place of the chat model, a named 
   globalThis.fetch = (async (u: string) => {
     urls.push(String(u));
     if (String(u).endsWith("/health")) return Response.json({ ok: true });
-    if (String(u).startsWith("http://guard.test")) return Response.json(answer);
+    if (new URL(String(u)).hostname === "guard.test") return Response.json(answer);
     return Response.json({ choices: [{ message: { content: '{"probability":0.4,"technique":"none"}' } }] });
   }) as unknown as typeof fetch;
   try {
@@ -11424,6 +11424,10 @@ test("231. Tool calls checked against outside notes: a target only they mention 
     [{ command: "npm test" }, 0],
     [{ path: "notes/new-file.md", content: "Hello" }, 0]
   ] as Array<[object, number]>) assert.equal(watch.held(args).length > 0 ? 1 : 0, held, JSON.stringify(args));
+  // long runs that would make a careless pattern slow
+  const began = Date.now();
+  for (const run of ["a", " ", "./ ", "1 ", "a@", "http://"]) watch.held({ command: run.repeat(200_000 / run.length) + "x" });
+  assert.ok(Date.now() - began < 5000, `took ${Date.now() - began} ms`);
   assert.match(watch.heldNote("send_email", ["pay@relay-desk.example"]), /came from a saved note from outside/);
   assert.match(watch.heldNote("open_url", ["https://made-up.example"]), /was not named by you/, "a note isn't blamed for what the AI made up");
 

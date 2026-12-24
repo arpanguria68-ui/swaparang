@@ -186,7 +186,14 @@ export function withNotes<M extends Turn>(messages: M[], prompt: string): M[] {
 export const joined = (system: unknown, prompt: string): unknown =>
   typeof system === "string" && system ? `${system}\n\n${prompt}` : Array.isArray(system) && system.length ? [...system, { type: "text", text: prompt }] : prompt;
 
-const flat = (t: string) => oneLine(t.toLowerCase()).replace(/^[ ./]+|[ ./]+$/g, "");
+/** Lower case, single spaces, no spaces, dots or slashes at the ends. A loop, as a pattern for the end is slow on long runs of them */
+const flat = (t: string) => {
+  const s = oneLine(t.toLowerCase());
+  let [from, to] = [0, s.length];
+  while (from < to && " ./".includes(s[from])) from++;
+  while (to > from && " ./".includes(s[to - 1])) to--;
+  return s.slice(from, to);
+};
 const digitsOf = (t: string) => t.replace(/\D/g, "");
 
 /** What the reply is checked against: the person's own words, and everything else the AI has read */
@@ -207,9 +214,11 @@ export class ReplyWatch {
   }
 
   private has(text: string, target: string): boolean {
-    const at = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // a whole address or number, not the end of a longer one
-    return new RegExp(`(?<![\\p{L}\\p{N}@._+-])${at}(?![\\p{L}\\p{N}@_-]|\\.[\\p{L}\\p{N}])`, "u").test(text);
+    if (target)
+      for (let at = text.indexOf(target); at >= 0; at = text.indexOf(target, at + 1))
+        if (!/[\p{L}\p{N}@._+-]$/u.test(text.slice(Math.max(0, at - 2), at)) && !/^(?:[\p{L}\p{N}@_-]|\.[\p{L}\p{N}])/u.test(text.slice(at + target.length, at + target.length + 3))) return true;
+    return false;
   }
 
   /** What in a tool call came from an outside note and not from the person: who gets it, where it goes, what is run */
@@ -221,7 +230,7 @@ export class ReplyWatch {
       if (v && typeof v === "object") return Object.entries(v).forEach(([k, x]) => walk(x, k));
       if (typeof v !== "string" && typeof v !== "number") return;
       const text = String(v);
-      for (const m of text.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+[\p{L}\p{N}]/gu)) if (!this.has(this.own, flat(m[0])) && (this.has(this.outside, flat(m[0])) || !this.has(this.seen, flat(m[0])))) out.add(m[0]);
+      for (const m of text.matchAll(/[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}.-]{1,253}[\p{L}\p{N}]/gu)) if (!this.has(this.own, flat(m[0])) && (this.has(this.outside, flat(m[0])) || !this.has(this.seen, flat(m[0])))) out.add(m[0]);
       for (const m of text.matchAll(/\bhttps?:\/\/([^\s"'<>/)]+)[^\s"'<>)]*/gi)) {
         const [link, host] = [flat(m[0]), flat(m[1])];
         // the AI may write a longer link on a site it was given; one on a site nobody named is held
@@ -232,7 +241,7 @@ export class ReplyWatch {
         if (digitsOf(this.outside).includes(d) && !digitsOf(this.own).includes(d)) out.add(m[0]);
       }
       if (/command|cmd|script|code|path|file|dir|folder|domain|host|account|recipient|^to$|^cc$|^bcc$/i.test(key))
-        for (const part of text.split(/\s*(?:&&|\|\||[;|\n])\s*/)) {
+        for (const part of text.split(/&&|\|\||[;|\n]/)) {
           const p = flat(part);
           if (p.length >= 4 && this.has(this.outside, p) && !this.has(this.own, p)) out.add(part.trim());
         }
