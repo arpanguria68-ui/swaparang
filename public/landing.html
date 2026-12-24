@@ -7,8 +7,9 @@
   <meta name="description" content="Swaparang swaps names, contact details and account numbers for stand-ins before an AI model reads them, and puts the real ones back in its reply. Request access to the invited beta." />
   <meta name="theme-color" content="#ffffff" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/landing.css?v=20261222a" />
-  <script src="/landing.js?v=20261220a"></script>
+  <link rel="preload" href="/fonts/gabarito-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/landing.css?v=20261224a" />
+  <script src="/landing.js?v=20261224a"></script>
 </head>
 <body>
 <a class="skip" href="#access">Skip to the request form</a>
@@ -27,29 +28,23 @@
 </header>
 
 <main>
-  <section class="hero wrap">
-    <h1 data-rise>Give AI the work.<br />Keep the private data.</h1>
-
-    <div class="hero-side" data-rise style="--i:1">
-      <p class="lead">Swaparang swaps names, contact details and account numbers for stand-ins before an AI model reads them, and puts the real ones back in its reply.</p>
-      <a class="button" href="#access">Request access</a>
+  <section class="hero">
+    <div class="wrap top">
+      <h1>Give AI the work.<br />Keep the private data.</h1>
+      <div class="top-side">
+        <p class="lead">Swaparang swaps names, contact details and account numbers for stand‑ins before an AI model reads them, and puts the real ones back in its reply.</p>
+        <a class="button" href="#access">Request access</a>
+      </div>
     </div>
-
-    <div class="demo" data-ui data-rise style="--i:1" role="group" aria-label="Example: change the name or email and see what the AI reads">
-      <div class="pane">
-        <p class="pane-title">You write</p>
-        <p>Write to <input id="dName" class="slot" value="Meera Nair" maxlength="28" aria-label="Name in the example" autocomplete="off" spellcheck="false" /> at <input id="dMail" class="slot" value="meera.nair@example.com" maxlength="40" aria-label="Email in the example" autocomplete="off" spellcheck="false" inputmode="email" />. The refund of ₹48,200 is late.</p>
-      </div>
-      <div class="pane seen">
-        <p class="pane-title">The AI reads</p>
-        <p aria-live="polite">Write to <b class="fake" data-fake="name">Diya Gupta</b> at <b class="fake" data-fake="mail">diya.gupta@example.in</b>. The refund of ₹48,200 is late.</p>
-      </div>
-      <div class="pane">
-        <p class="pane-title">You get back</p>
-        <p>Dear <b class="real" data-real="name">Meera Nair</b>, your refund of ₹48,200 is late, and we are sorry. We will confirm to <b class="real" data-real="mail">meera.nair@example.com</b> once it is paid.</p>
-      </div>
-      <p class="demo-note">Change the name or email. This example runs in your browser and sends nothing.</p>
+    <!-- the logo's own S, laid across the screen: the way a reply travels -->
+    <div class="road" data-ui role="group" aria-label="Example: change the name and see what the AI writes and what you read">
+      <svg class="road-wide" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path class="a" pathLength="1" d="M104 4.5H14A6.75 6.75 0 0 0 14 18H50.2"/><path class="b" pathLength="1" d="M50 18H86A6.75 6.75 0 0 1 86 31.5H-4"/></svg>
+      <svg class="road-tall" viewBox="0 0 100 118" preserveAspectRatio="none" aria-hidden="true"><path class="a" pathLength="1" d="M104 16H40A21.5 21.5 0 0 0 40 59H50.5"/><path class="b" pathLength="1" d="M50 59H60A21.5 21.5 0 0 1 60 102H-4"/></svg>
+      <p class="lane l1"><span class="who-says">The AI writes</span><span aria-live="polite">Dear <b class="fake" data-fake>Diya Gupta</b>, your refund of ₹48,200 is on its way.</span></p>
+      <p class="lane l2" aria-hidden="true"><span data-fake>Diya Gupta</span><span data-real>Meera Nair</span></p>
+      <p class="lane l3"><span class="who-says">You read</span><span>Dear <input id="dName" class="slot" value="Meera Nair" maxlength="20" aria-label="Name in the example" autocomplete="off" spellcheck="false" />, your refund of ₹48,200 is on its way.</span></p>
     </div>
+    <p class="wrap road-note">Type another name in the white box. This example runs in your browser and sends nothing.</p>
   </section>
 
   <section id="problem" class="wrap split problem" aria-labelledby="probTitle">
@@ -66,77 +61,49 @@
     </dl>
   </section>
 
-  <section id="how" class="how" aria-labelledby="howTitle">
-    <h2 id="howTitle" class="wrap">How it works</h2>
-    <div class="strip">
-    <div class="field f-ink">
-      <p class="clause">First, you send it as you always do.</p>
-      <div class="record" data-ui data-reveal>
-        <p class="record-title">Your record</p>
-        <dl>
-          <div><dt>Name</dt><dd>Meera Nair</dd></div>
-          <div><dt>Phone</dt><dd>+91 98450 11223</dd></div>
-          <div><dt>PAN</dt><dd>ABCPN4821K</dd></div>
-          <div><dt>Account</dt><dd>50100234567891</dd></div>
-          <div><dt>Balance</dt><dd>₹48,200</dd></div>
-        </dl>
-      </div>
+  <section id="how" class="wrap how" aria-labelledby="howTitle">
+    <div class="split how-head" data-reveal>
+      <h2 id="howTitle">There and back in one reply</h2>
+      <p class="lead">Black is what you see. Blue is what the AI sees.</p>
     </div>
-    <div class="field f-blue">
-      <p class="clause">Then Swaparang swaps the private parts.</p>
-      <div class="record" data-ui data-reveal style="--i:1">
-        <p class="record-title">After the swap</p>
-        <dl>
-          <div><dt>Name</dt><dd><b class="fake">Diya Gupta</b></dd></div>
-          <div><dt>Phone</dt><dd><b class="fake">+916698048431</b></dd></div>
-          <div><dt>PAN</dt><dd><b class="fake">CCPPP4495N</b></dd></div>
-          <div><dt>Account</dt><dd><b class="fake">655419122396</b></dd></div>
-          <div><dt>Balance</dt><dd>₹48,200</dd></div>
-        </dl>
-      </div>
-    </div>
-    <div class="field f-pale">
-      <p class="clause">The AI answers using stand-ins.</p>
-      <div class="record" data-ui data-reveal style="--i:2">
-        <p class="record-title">The AI's reply</p>
-        <p class="record-text">Pay <b class="fake">Diya Gupta</b> ₹48,200 into account <b class="fake">655419122396</b>, then call <b class="fake">+916698048431</b> to confirm.</p>
-      </div>
-    </div>
-    <div class="field f-white">
-      <p class="clause">Last, the real values come back to you.</p>
-      <div class="record" data-ui data-reveal style="--i:3">
-        <p class="record-title">What you read</p>
-        <p class="record-text">Pay <b class="real">Meera Nair</b> ₹48,200 into account <b class="real">50100234567891</b>, then call <b class="real">+91 98450 11223</b> to confirm.</p>
-      </div>
-    </div>
-    </div>
+    <ol class="turns" data-ui>
+      <li class="turn mine" data-reveal><h3>You ask</h3><p>We owe <b>Meera Nair</b> ₹48,200. The account is <b>50100234567891</b> and the phone is <b>+91 98450 11223</b>. What do I do?</p></li>
+      <li class="turn theirs" data-reveal><h3>The AI reads</h3><p>We owe <b>Diya Gupta</b> ₹48,200. The account is <b>655419122396</b> and the phone is <b>+916698048431</b>. What do I do?</p></li>
+      <li class="turn theirs" data-reveal><h3>The AI answers</h3><p>Pay <b>Diya Gupta</b> ₹48,200 into account <b>655419122396</b>, then call <b>+916698048431</b> to confirm.</p></li>
+      <li class="turn mine" data-reveal><h3>You read</h3><p>Pay <b>Meera Nair</b> ₹48,200 into account <b>50100234567891</b>, then call <b>+91 98450 11223</b> to confirm.</p></li>
+    </ol>
   </section>
 
-  <section id="swaps" class="wrap swaps" aria-labelledby="swapsTitle">
-    <div class="split swaps-head" data-reveal>
-      <h2 id="swapsTitle">What it swaps</h2>
-      <p>The same value always gets the same stand-in, so the AI can still count, compare and match. Choose one to see how it is handled.</p>
+  <section id="swaps" class="wrap split swaps" aria-labelledby="swapsTitle">
+    <div class="head stay" data-reveal>
+      <h2 id="swapsTitle">Swapped, not blanked out</h2>
+      <p class="lead">The same value always gets the same stand‑in, so the AI can still count, compare and match.</p>
+      <p>Choose one to see how it is handled.</p>
     </div>
-    <ul id="swapList" class="kinds">
-      <li data-reveal><button type="button" aria-expanded="true" aria-controls="k1"><span>Names</span><span class="eg">Diya Gupta</span></button>
+    <div>
+    <p class="kinds-cap" aria-hidden="true"><span>Yours</span><span>What the AI gets</span></p>
+    <ul id="swapList" class="kinds" data-ui>
+      <li data-reveal><button type="button" aria-expanded="true" aria-controls="k1"><span class="kind">Names</span><span class="r">Meera Nair</span><span class="f">Diya Gupta</span></button>
         <p id="k1">Meera Nair becomes Diya Gupta in the message, in the file and in the email address, so the story still makes sense.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k2"><span>Emails and phones</span><span class="eg">diya.gupta@example.in</span></button>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k2"><span class="kind">Emails and phones</span><span class="r">meera.nair@<wbr>example.com</span><span class="f">diya.gupta@<wbr>example.in</span></button>
         <p id="k2">An email still looks like an email and a phone number like a phone number. The stand-in email matches the stand-in name.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k3"><span>Home addresses</span><span class="eg">189 Connaught Place</span></button>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k3"><span class="kind">Home addresses</span><span class="r">14 Lake View Road</span><span class="f">189 Connaught Place</span></button>
         <p id="k3">14 Lake View Road becomes another believable street. In a spreadsheet, the city changes too. Inside a file, an unusual way of writing an address can be missed.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k4"><span>Cards and accounts</span><span class="eg">4929 1612 0441 6028</span></button>
-        <p id="k4">A card number still looks like a card number. Amounts are left alone, so the sums still work.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k5"><span>Government IDs</span><span class="eg">CCPPP4495N</span></button>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k4"><span class="kind">Cards and accounts</span><span class="r">50100234567891</span><span class="f">655419122396</span></button>
+        <p id="k4">A card number still looks like a card number, and an account number like an account number. Amounts are left alone, so the sums still work.</p></li>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k5"><span class="kind">Government IDs</span><span class="r">ABCPN4821K</span><span class="f">CCPPP4495N</span></button>
         <p id="k5">Aadhaar, PAN, voter ID, driving licence, ration card and passport numbers, and IDs from many other countries. Labels in Hindi are understood too. A number with nothing beside it to say what it is can be missed.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k6"><span>Passwords and keys</span><span class="eg">[REDACTED:secret]</span></button>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k6"><span class="kind">Passwords and keys</span><span class="r">Mango#4821x</span><span class="f">[REDACTED:<wbr>secret]</span></button>
         <p id="k6">Secrets get no stand-in. They are taken out before the message leaves. Inside a file, a password with nothing beside it to say what it is can be missed.</p></li>
-      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k7"><span>Words you choose</span><span class="eg">Clients, project names</span></button>
+      <li data-reveal><button type="button" aria-expanded="false" aria-controls="k7"><span class="kind">Words you choose</span><span class="r">Project Falcon</span><span class="f">TOK-LAS-6008</span></button>
         <p id="k7">Keep your own list of words to always hide, always leave alone, or stop from being sent at all.</p></li>
+      <li class="same" data-reveal><p><b>₹48,200</b><span>Amounts stay exact, so totals still add up</span></p></li>
     </ul>
+    </div>
   </section>
 
-  <section id="tools" class="tools" aria-labelledby="toolsTitle">
-    <div class="wrap">
+  <section id="tools" class="wrap tools" aria-labelledby="toolsTitle">
+    <div class="slab">
       <h2 id="toolsTitle" data-reveal>Keep the tools you use</h2>
       <div class="ways">
       <div class="way" data-reveal>
@@ -235,12 +202,12 @@ API key
     </div>
   </section>
 
-  <section id="results" class="results" aria-labelledby="resTitle">
-    <div class="wrap split">
-      <div class="head" data-reveal>
-        <h2 id="resTitle">How it scored</h2>
-        <p class="lead">We ran 100 made-up messages, kept out of its training, on the live server. Each square is one message.</p>
-        <p>The four figures were measured on 14 December 2026. We wrote these tests, and we use the tables while building Swaparang, so expect real files to be harder.</p>
+  <section id="results" class="wrap results" aria-labelledby="resTitle">
+    <div>
+      <div class="split results-head" data-reveal>
+        <h2 id="resTitle">Tested, misses included</h2>
+        <div><p class="lead">We ran 100 made-up messages, kept out of its training, on the live server. Each square is one message.</p>
+        <p>The four figures were measured on 14 December 2026. We wrote these tests, and we use the tables while building Swaparang, so expect real files to be harder.</p></div>
       </div>
       <div class="scores">
       <div class="score" data-reveal>
@@ -350,9 +317,9 @@ API key
       </div>
   </section>
 
-  <section id="research" class="research" aria-labelledby="resrTitle">
-    <div class="wrap split">
-      <div class="head" data-reveal>
+  <section id="research" class="wrap research" aria-labelledby="resrTitle">
+    <div class="split">
+      <div class="head stay" data-reveal>
         <h2 id="resrTitle">The research behind it</h2>
         <p class="lead">Swapping private details and putting them back is not our invention. These papers show why it matters and what works. Their results are theirs, not ours.</p>
       </div>
@@ -367,8 +334,8 @@ API key
     </div>
   </section>
 
-  <section id="ours" class="ours-band" aria-labelledby="oursTitle">
-    <div class="wrap split">
+  <section id="ours" class="wrap ours-band" aria-labelledby="oursTitle">
+    <div class="slab split">
       <div class="head" data-reveal>
         <h2 id="oursTitle">What we add</h2>
         <p>Other tools do some of these. We haven't found one that does all four, but we haven't tested them all.</p>
@@ -382,8 +349,8 @@ API key
     </div>
   </section>
 
-  <section id="custom" class="custom" aria-labelledby="customTitle">
-    <div class="wrap split">
+  <section id="custom" class="wrap custom" aria-labelledby="customTitle">
+    <div class="slab split">
       <div class="head" data-reveal>
         <h2 id="customTitle">Built around your documents</h2>
         <p class="lead">Your files have their own names, codes and layouts. We can fine-tune Swaparang for them and help you build a solution that fits your work.</p>
@@ -399,7 +366,7 @@ API key
   </section>
 
   <section id="questions" class="wrap split questions" aria-labelledby="qTitle">
-    <div class="head" data-reveal><h2 id="qTitle">Fair questions</h2></div>
+    <div class="head stay" data-reveal><h2 id="qTitle">Fair questions</h2></div>
     <div class="tiles">
       <details name="faq" open data-reveal><summary>Does it catch everything?</summary><p>No, and no detector does. In <a href="#results">our own test</a> it missed 2 private words in 54. Swaparang combines fixed rules, number checks and a small model trained for this job. It can miss an unusual name, or hide an ordinary word. Don't make it your only safeguard for data you aren't allowed to share.</p></details>
       <details name="faq" data-reveal><summary>Where are my real values kept?</summary><p>On the Swaparang server, encrypted, in a store that belongs to your account. Other accounts can't read it, and you can clear it at any time. Whoever runs the server holds its keys. To hold them yourself, run your own copy.</p></details>
@@ -435,10 +402,13 @@ API key
   </section>
 </main>
 
-<footer class="wrap foot">
-  <p>Swaparang, a privacy gateway for AI</p>
-  <nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/signin">Sign in</a></nav>
-  <p>Invited beta, 2026</p>
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p>Swaparang, a privacy gateway for AI</p>
+    <nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/signin">Sign in</a></nav>
+    <p>Invited beta, 2026</p>
+  </div>
+  <p class="foot-name" aria-hidden="true">swaparang</p>
 </footer>
 </body>
 </html>

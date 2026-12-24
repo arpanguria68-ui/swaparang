@@ -8,7 +8,6 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---------- the example ----------
   const PEOPLE = ["Diya Gupta", "Arjun Mehta", "Kavya Reddy", "Rohan Iyer", "Ananya Joshi", "Vikram Rao", "Isha Kapoor", "Dev Malhotra"];
   const nameBox = $("dName");
-  const mailBox = $("dMail");
   const standInFor = (name) => {
     if (name === nameBox.defaultValue) return PEOPLE[0];
     let h = 7;
@@ -17,33 +16,25 @@ document.addEventListener("DOMContentLoaded", () => {
     return pick.toLowerCase() === name.toLowerCase() ? PEOPLE[(h + 1) % PEOPLE.length] : pick; // never the person's own name
   };
   const put = (sel, text) => {
-    const el = document.querySelector(sel);
-    if (el.textContent === text) return;
-    el.textContent = text;
-    el.classList.remove("swapped");
-    void el.offsetWidth; // restart the animation
-    el.classList.add("swapped");
-  };
-  const fit = (box) => {
-    if (!CSS.supports("field-sizing", "content")) box.style.width = `${Math.max(5, box.value.length) + 2}ch`;
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.textContent === text) continue;
+      el.textContent = text;
+      el.classList.remove("swapped");
+      void el.offsetWidth; // restart the animation
+      el.classList.add("swapped");
+    }
   };
   const swap = () => {
     const name = nameBox.value.trim() || nameBox.defaultValue;
-    const fake = standInFor(name);
-    put('[data-fake="name"]', fake);
-    put('[data-fake="mail"]', `${fake.toLowerCase().replace(" ", ".")}@example.in`);
-    document.querySelector('[data-real="name"]').textContent = name;
-    document.querySelector('[data-real="mail"]').textContent = mailBox.value.trim() || mailBox.defaultValue;
-    fit(nameBox);
-    fit(mailBox);
+    put("[data-fake]", standInFor(name));
+    put("[data-real]", name);
+    if (!CSS.supports("field-sizing", "content")) nameBox.style.width = `${Math.max(5, nameBox.value.length) + 2}ch`;
   };
-  for (const box of [nameBox, mailBox]) {
-    box.addEventListener("input", swap);
-    box.addEventListener("blur", () => {
-      if (!box.value.trim()) box.value = box.defaultValue;
-      swap();
-    });
-  }
+  nameBox.addEventListener("input", swap);
+  nameBox.addEventListener("blur", () => {
+    if (!nameBox.value.trim()) nameBox.value = nameBox.defaultValue;
+    swap();
+  });
   swap();
 
   // ---------- what it swaps: one open at a time ----------
