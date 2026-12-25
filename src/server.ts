@@ -33,7 +33,7 @@ import { getLangSmithEnvStatus, traceGatewayCallWithLangSmith, tracePipelineWith
 import { GatewayTraffic, overview, summarize, type GatewayCall } from "./gateway-traffic.js";
 import { tooMuchText } from "./limits.js";
 import { DEFAULT_RULES, GuardrailStore, guardRequest, guardResponse, mergeReports, DETECTORS, evaluateText, validateRules, validateUserRules, applyModelGuards, modelCheckText, type GuardRule, type GuardScope } from "./guardrails.js";
-import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, guardModelStatus, warmGuardModel, type InjectionClassifier, type NoteSplitter } from "./guard-model.js";
+import { DEFAULT_GUARD_MODEL, classifyInjectionWithLmStudio, explainAttack, guardModelStatus, warmGuardModel, type InjectionClassifier, type NoteSplitter } from "./guard-model.js";
 import { ModelUnavailableError, textModelSeeder, type TextDetector, type TextModelSeeder } from "./text-model.js";
 import { decisionModelFromEnv, promptSeederFromEnv } from "./prompt-models.js";
 import { capturesTraffic, cannotRemember, isRemembered, reviewQueueFromEnv, judgeConfigFromEnv, judgeItem, judgeSeesClear, knownPersonal, ocrRows, statusOf, type ReviewStatus } from "./review-queue.js";
@@ -2361,11 +2361,11 @@ export function createApp(opts?: {
     const ev = evaluateText(text, scope, rules);
     let { blocked, findings, text: out } = ev;
     let blockedBy = ev.blockedBy?.name;
-    const modelChecks: Array<{ ruleName: string; model: string; score?: number; ms: number; error?: string }> = [];
+    const modelChecks: Array<{ ruleName: string; model: string; score?: number; ms: number; error?: string; reason?: string }> = [];
     if (!blocked && out.trim() && scope !== "response") {
       for (const rule of rules.filter((r) => isModelRule(r) && r.scopes.includes(scope))) {
         const r = await modelCheckText(out, scope, rule, classify);
-        modelChecks.push({ ruleName: rule.name, model: rule.model || "default", score: r.finding?.score, ms: r.ms, error: r.error });
+        modelChecks.push({ ruleName: rule.name, model: rule.model || "default", score: r.finding?.score, ms: r.ms, error: r.error, reason: r.part && !rule.model ? await explainAttack(r.part) : undefined });
         if (r.finding) findings = [...findings, r.finding];
         if (r.text !== undefined) out = r.text;
         if (r.block) {
