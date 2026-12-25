@@ -45,6 +45,7 @@
 .entry-err { color: var(--bad); font-weight: 500; }
 .entry p:empty { display: none; }
 .entry-small { font-size: 0.9375rem; color: var(--muted); }
+#authForgot { justify-self: center; padding-block: 10px; }
 .entry-foot { display: flex; gap: 20px; font-size: 0.9375rem; color: var(--muted); }
 .entry-foot a { padding-block: 10px; }
 

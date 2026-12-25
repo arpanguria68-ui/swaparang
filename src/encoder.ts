@@ -8,7 +8,7 @@ import { hideKnownFileNames, keepOrdinaryParts } from "./path-names.js";
 import { detectLoneNames, isPlainWordUse, namesNobody } from "./plain-words.js";
 import { escapeRegExp, pseudonymize, replaceStandalone, type Vault as OpenMasqVault } from "@openmasq/redact";
 import crypto from "node:crypto";
-import { SwaparangState, hmacKey, NAME_PART, type VaultRecord } from "./cache.js";
+import { SwaparangState, hmacKey, NAME_PART, RESPACED, type VaultRecord } from "./cache.js";
 import { effectiveHandling } from "./compliance.js";
 import { ontology } from "./context.js";
 import { guessGivesWay, noteGuess } from "./open-labels.js";
@@ -177,18 +177,52 @@ function reusesRealNameWord(fake: string, avoid?: ReadonlySet<string>): boolean 
 export const capitalWords = (text: string): Set<string> => new Set((text.match(/\p{Lu}[\p{L}\p{M}]{2,}/gu) ?? []).map((w) => w.toLowerCase()));
 
 /** The same value written another way: kept under its own type, so that it comes back exactly as it was written */
-const RESPACED = "Respaced";
 export const BARE_YEAR = /^(?:19|20)\d\d$/;
 const IN_WORDS = new Set(["PersonName", "CompanyName", "SupplierName", "City", "StreetAddress"]);
 
 /** The stand-in of a known value met in capitals or small letters ("ASHA RAO"), written the same way */
 function sameCase(rec: VaultRecord, written: string, state: SwaparangState): string {
-  if (written === rec.real || !IN_WORDS.has(rec.concept)) return rec.fake;
+  if (written === rec.real || (rec.concept !== NAME_PART && !IN_WORDS.has(rec.concept))) return rec.fake;
   const known = state.vault.getByReal(RESPACED, written);
   if (known) return known.fake;
   const fake = written === written.toUpperCase() ? rec.fake.toUpperCase() : written === written.toLowerCase() ? rec.fake.toLowerCase() : rec.fake;
-  if (fake === rec.fake || state.vault.hasFake(fake) || state.vault.isKnownReal(fake)) return rec.fake;
+  if (fake === rec.fake || state.vault.hasFake(fake) || state.vault.isKnownReal(fake)) return ownForm(rec, written, RESPACED, state);
   return state.vault.put(written, fake, RESPACED, "replace").fake;
+}
+
+/**
+ * The same stand-in for a value written another way, told apart by a middle letter ("Kiara B Reddy" beside "Kiara
+ * Reddy"): the model still reads one person, and each comes back as it was written. Only names have room for one.
+ */
+function ownForm(rec: VaultRecord, written: string, concept: string, state: SwaparangState): string {
+  const [first, ...rest] = rec.fake.split(" ");
+  if (rec.concept !== "PersonName" || !rest.length) return rec.fake;
+  const known = state.vault.getByReal(concept, written);
+  for (const letter of "BCDEFGHJK") {
+    const fake = [first, letter, ...rest].join(" ");
+    if (known) {
+      if (known.fake === fake) return fake;
+    } else if (!state.vault.hasFake(fake) && !state.vault.isKnownReal(fake)) {
+      return state.vault.put(written, fake, concept, "replace").fake;
+    }
+  }
+  return rec.fake;
+}
+
+/**
+ * A phone number written two ways in one text: the second gets the stand-in written its way, so that each comes back as
+ * it stands. In another text it keeps the one stand-in, by which its row in a table is found.
+ */
+function phoneForm(written: string, fake: string, text: string, state: SwaparangState): string {
+  const rec = state.vault.getByFake(fake);
+  if (rec?.concept !== "Phone" || rec.real === written || !text.includes(rec.real)) return fake;
+  const known = state.vault.getByReal(RESPACED, written);
+  if (known) return known.fake;
+  const digits = fake.replace(/\D/g, "");
+  if (written.replace(/\D/g, "").length !== digits.length) return fake;
+  let i = 0;
+  const form = written.replace(/\d/g, () => digits[i++]);
+  return state.vault.hasFake(form) || state.vault.isKnownReal(form) ? fake : state.vault.put(written, form, RESPACED, "replace").fake;
 }
 
 /** "Rao, Asha" is Asha Rao: her stand-in, turned round as well */
@@ -319,7 +353,7 @@ function personNameParts(state: SwaparangState): NameParts {
   const fakeWords = new Map<string, number>();
   let saved = 0;
   for (const rec of state.vault.allRecords()) {
-    if (rec.concept === NAME_PART) saved++;
+    if (rec.concept === NAME_PART && !rec.fake.includes(" ")) saved++;
     if (rec.concept !== "PersonName" || rec.handling !== "replace") continue;
     for (const w of new Set(nameWords(rec.fake))) fakeWords.set(w, (fakeWords.get(w) ?? 0) + 1);
     const words = rec.real.trim().split(/\s+/);
@@ -446,6 +480,7 @@ const healthIn = (text: string, state: SwaparangState, opts?: HealthOpts) => det
 function prepareText(text: string, state: SwaparangState, opts?: TextOpts): PreparedText {
   let working = text;
   const workingLower = working.toLowerCase();
+  const looseLower = workingLower.replace(/-/g, " ");
   let matches = 0;
 
   // 1. Single-pass non-overlapping replacement against original text so shorter vault entries
@@ -561,7 +596,9 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
     if (rec.real.length < 3 || rec.handling !== "replace" || rec.concept === NAME_PART) continue; // short names: 1c
     if ((!replayable(rec.real, rec.concept) && rec.concept !== RESPACED) || guessGivesWay(state.vault, rec)) continue;
     const realLower = rec.real.toLowerCase();
-    if (!workingLower.includes(realLower)) continue;
+    // "Coverage Gap" is the known "coverage-gap"
+    const loose = IN_WORDS.has(rec.concept) && /[ -]/.test(rec.real);
+    if (!(loose ? looseLower : workingLower).includes(loose ? realLower.replace(/-/g, " ") : realLower)) continue;
 
     // a value of thousands of characters (a whole long link) is too big for a pattern
     if (rec.real.length > 1000) {
@@ -573,7 +610,8 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
       continue;
     }
 
-    const rx = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(rec.real)}(?![A-Za-z0-9])`, "gi");
+    // not the "don" of "don't"
+    const rx = new RegExp(`(?<![A-Za-z0-9])${loose ? rec.real.split(/[ -]/).map(escapeRegExp).join("[ -]") : escapeRegExp(rec.real)}(?![A-Za-z0-9]|['’]ts?\\b)`, "gi");
     let m: RegExpExecArray | null;
     while ((m = rx.exec(working)) !== null) {
       const start = m.index;
@@ -607,9 +645,17 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
       if (!named && isCommonWord(m[0]) && !isKnownName(m[0])) continue;
       // the short form wherever it is clear whose it is, so that it comes back as it was written
       const short = only ? shortStandIn(m[0], only, parts, state, workingLower) : null;
-      const fake = short ?? (only && !inName ? only.fake : encodeValue(m[0], "PersonName", state));
+      // named in full here too: a form of their stand-in that comes back as the short name, not as the full one
+      const fake = short ?? (only && !inName ? (named ? ownForm(only, m[0], NAME_PART, state) : only.fake) : encodeValue(m[0], "PersonName", state));
       if (!fake || fake === m[0]) continue;
       claimed.push({ start, end, fake });
+      matches++;
+    }
+    // the short name in capitals ("FATIMA"): its stand-in in capitals
+    for (const m of working.matchAll(/(?<![A-Za-z0-9_'])[A-Z]{3,}(?![A-Za-z0-9_])/g)) {
+      const known = state.vault.getByReal(NAME_PART, m[0][0] + m[0].slice(1).toLowerCase());
+      if (!known || overlapsClaimed(m.index, m.index + m[0].length)) continue;
+      claimed.push({ start: m.index, end: m.index + m[0].length, fake: sameCase(known, m[0], state) });
       matches++;
     }
   }
@@ -654,7 +700,7 @@ function prepareText(text: string, state: SwaparangState, opts?: TextOpts): Prep
     for (const hit of sortedDesc) {
       // Skip if already equal to a vault fake or sentinel
       if (state.vault.hasFake(hit.match) || hit.match.includes("__CLK_TOK_")) continue;
-      const token = encodeValue(hit.match, hit.concept, state, { identitySeed: opts?.identitySeed });
+      const token = phoneForm(hit.match, encodeValue(hit.match, hit.concept, state, { identitySeed: opts?.identitySeed }), text, state);
       const sentinel = `__CLK_RX_${sentinelToFake.size}__`;
       sentinelToFake.set(sentinel, token);
       working = working.slice(0, hit.start) + sentinel + working.slice(hit.end);
@@ -845,7 +891,8 @@ async function runOpenMasqRaw(
       // openmasq may "detect" a span holding OUR sentinel ("password=__CLK_RX_0__", a connection
       // string around one). That span is already handled: undo openmasq's rewrite, never vault it.
       // a loopback address is not personal data either (see LOOPBACK)
-      if (SENTINEL_RX.test(m.value) || LOOPBACK.test(m.value.trim()) || (m.category && skipCategories?.has(m.category)) || onlyDecimals(text, m.value)) {
+      // "Set-Cookie: sid=" in front of our sentinel: only the name is left of it
+      if (SENTINEL_RX.test(m.value) || LOOPBACK.test(m.value.trim()) || (m.category && skipCategories?.has(m.category)) || (m.category === "COOKIE" && /=\s*$/.test(m.value)) || onlyDecimals(text, m.value)) {
         if (m.placeholder) out = out.split(m.placeholder).join(m.value);
         continue;
       }

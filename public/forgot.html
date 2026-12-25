@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex" />
+  <title>Swaparang password</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/entry.css" />
+</head>
+<body class="entry">
+  <main class="entry-main">
+    <a class="entry-mark" href="/"><svg viewBox="8 6 48 52" aria-hidden="true"><path class="a" d="M50 12H24a10 10 0 0 0 0 20h8"/><path class="b" d="M14 52h26a10 10 0 0 0 0-20h-8"/></svg>swaparang</a>
+    <div class="entry-box">
+      <h1 id="t">Forgot your password?</h1>
+      <p id="s" role="status">Type your account's email address. We'll send you a link to choose a new one.</p>
+      <form id="ask">
+        <div class="entry-field"><label for="m">Email address</label><input id="m" type="email" autocomplete="email" maxlength="254" required /></div>
+        <p id="e1" class="entry-err" role="alert"></p>
+        <button type="submit" class="entry-btn">Email me a link</button>
+      </form>
+      <form id="set" hidden>
+        <div class="entry-field"><label for="p1">New password (at least 10 characters)</label><input id="p1" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></div>
+        <div class="entry-field"><label for="p2">The same password again</label><input id="p2" type="password" autocomplete="new-password" minlength="10" maxlength="200" required /></div>
+        <p id="e2" class="entry-err" role="alert"></p>
+        <button type="submit" class="entry-btn">Save password</button>
+      </form>
+      <a id="again" class="entry-btn quiet" href="/forgot" hidden>Get a new link</a>
+      <a id="back" class="entry-btn quiet" href="/signin">Back to sign in</a>
+      <p id="n" class="entry-small">Do you sign in with Google? Then you have no Swaparang password: choose Google on the sign-in page.</p>
+    </div>
+    <p class="entry-foot"><a href="/privacy" target="_blank" rel="noopener">Privacy</a><a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+  </main>
+  <div class="entry-art" aria-hidden="true"><svg viewBox="0 0 100 118"><path class="a" pathLength="1" d="M400 16H40A21.5 21.5 0 0 0 40 59H50.4"/><text class="says" x="37" y="12.5">The AI writes</text><text x="37" y="21.5">Ella Ashby</text><path class="b" pathLength="1" d="M50 59H60A21.5 21.5 0 0 1 60 102H-300"/><text class="says" x="12" y="98.5">You read</text><text x="12" y="107.5">Emily Carter</text></svg></div>
+  <script src="/forgot.js" defer></script>
+</body>
+</html>

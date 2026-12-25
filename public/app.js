@@ -1829,6 +1829,7 @@ function showAuth(mode, hint = "") {
   document.getElementById("authPassLabel").textContent = change ? "New password (at least 10 characters)" : "Password";
   document.getElementById("authSubmit").textContent = setup ? "Create admin and sign in" : change ? "Save and continue" : "Sign in";
   document.getElementById("authSignOut").hidden = !change;
+  document.getElementById("authForgot").hidden = setup || change;
   if (change) {
     // shown, so a password manager saves the new password under the right name
     const name = document.getElementById("authUser");
@@ -1894,9 +1895,12 @@ for (const id of ["authUser", "authPass"]) {
   });
 }
 
-for (const id of ["logoutBtn", "authSignOut"]) {
+for (const id of ["logoutBtn", "authSignOut", "logoutAllBtn"]) {
   document.getElementById(id)?.addEventListener("click", async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const all = id === "logoutAllBtn";
+    if (all && !(await ask("Sign out everywhere?", "Every browser signed in to your account will have to sign in again, this one too.", "Sign out everywhere"))) return;
+    const res = await fetch(all ? "/api/auth/logout-all" : "/api/auth/logout", { method: "POST" }).catch(() => null);
+    if (all && !res?.ok) return void (document.getElementById("acctBrowsers").textContent = "That didn't work. Try again.");
     history.replaceState(null, "", "/signin#signed-out");
     window.location.reload();
   });
@@ -2036,7 +2040,8 @@ function renderAccount(user) {
   renderTwoStep();
   document.getElementById("clearVaultBtn").hidden = !user; // clears only this account's own vault
   const card = document.getElementById("accountCard");
-  if (card) card.hidden = !user || user.id === "local";
+  if (card) card.hidden = !isAdmin || user.id === "local";
+  renderMyAccount(user);
   document.dispatchEvent(new CustomEvent("swaparang:user", { detail: user }));
   const admin = document.getElementById("usersAdmin");
   if (admin) admin.hidden = !isAdmin;
@@ -2045,6 +2050,18 @@ function renderAccount(user) {
     loadAccessRequests();
   }
   loadWords();
+}
+
+const PROVIDER = { google: "Google", github: "GitHub", oidc: "SSO" };
+
+function renderMyAccount(user) {
+  document.getElementById("myAccount").hidden = !user || user.id === "local";
+  if (!user) return;
+  const sso = user.via === "sso";
+  document.getElementById("acctName").textContent = user.username;
+  document.getElementById("acctInfo").textContent = [user.email, user.role === "admin" ? "Admin" : "User", sso && `Signs in with ${PROVIDER[user.provider] || "SSO"}`].filter(Boolean).join(" · ");
+  document.getElementById("pwBox").hidden = sso; // no Swaparang password to change
+  document.getElementById("acctBrowsers").textContent = user.signedIn > 1 ? `Signed in on ${user.signedIn} browsers` : "Signed in on this browser only";
 }
 
 /** On phones these tables show as cards (styles.css): each cell carries its column's name */
@@ -2067,7 +2084,6 @@ async function loadUsers() {
     badge.textContent = data.persisted ? "Users: saved to disk" : "Users: memory only";
     badge.className = `badge ${data.persisted ? "ok" : "muted"}`;
   }
-  const PROVIDER = { google: "Google", github: "GitHub", oidc: "SSO" };
   const usageCell = (u) => {
     const calls = u.usage?.calls ?? 0;
     if (!u.monthlyLimit) return `${calls.toLocaleString()}<div class="cell-sub">no limit</div>`;
@@ -2291,8 +2307,10 @@ document.getElementById("pwChangeBtn")?.addEventListener("click", async () => {
     body: JSON.stringify({ current: document.getElementById("pwCurrent").value, next })
   });
   const data = await res.json().catch(() => ({}));
-  status.textContent = res.ok ? "Password changed. Other sessions were signed out." : data.error || "Could not change the password.";
-  if (res.ok) for (const id of ["pwCurrent", "pwNew", "pwNew2"]) document.getElementById(id).value = "";
+  status.textContent = res.ok ? "Password changed. Your other browsers were signed out." : data.error || "Could not change the password.";
+  if (!res.ok) return;
+  for (const id of ["pwCurrent", "pwNew", "pwNew2"]) document.getElementById(id).value = "";
+  renderMyAccount(Object.assign(AUTH.user, { signedIn: 1 }));
 });
 
 // ---------- Second step at sign-in ----------
@@ -2302,7 +2320,7 @@ function renderTwoStep() {
   const u = AUTH.user;
   tsEl("twoStepBox").hidden = !u || u.id === "local" || u.via === "sso";
   const on = !!u?.twoStep;
-  tsEl("twoStepState").textContent = on ? "on" : "off";
+  tsEl("twoStepState").textContent = on ? "On" : "Off";
   tsEl("twoStepInfo").textContent = on
     ? `Signing in needs your password and a code. Unused recovery codes: ${u.recoveryLeft}.`
     : `${u?.role === "admin" ? "Recommended for admins. " : ""}Signing in will also need a code from an app on your phone, so a stolen password alone isn't enough. Swaparang keys your apps already use keep working.`;

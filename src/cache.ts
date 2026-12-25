@@ -67,6 +67,8 @@ export interface VaultOptions {
 
 /** Vault type of a person's short name ("Priya" of "Priya Sharma") and the matching word of their stand-in */
 export const NAME_PART = "PersonNamePart";
+/** Vault type of a known value written another way: in capitals, over a line break, with a space for a hyphen */
+export const RESPACED = "Respaced";
 
 export class Vault {
   public salt: string;
@@ -357,7 +359,10 @@ export class Vault {
     // a person's short name goes with the person
     const words = new Set(dropped.flatMap((r) => r.fake.split(/\s+/)));
     const gone = new Set(dropped);
-    const keep = all.filter((r) => !gone.has(r) && !(r.concept === NAME_PART && words.has(r.fake)));
+    // and so do the other ways the value was written: "Kiara B Reddy" beside "Kiara Reddy", or in capitals
+    const fakes = new Set(dropped.map((r) => r.fake.toLowerCase()));
+    const form = (r: VaultRecord) => (r.concept === NAME_PART || r.concept === RESPACED) && fakes.has(r.fake.replace(/^(\S+) [B-K] /, "$1 ").toLowerCase());
+    const keep = all.filter((r) => !gone.has(r) && !form(r) && !(r.concept === NAME_PART && words.has(r.fake)));
     if (!k || keep.length === all.length) return 0;
     this.resets++;
     this.realToRecord.clear();
