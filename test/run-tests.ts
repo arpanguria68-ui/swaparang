@@ -11705,3 +11705,63 @@ test("236. forgot password: one emailed link, the same answer for everyone, and 
   assert.equal(store.startReset("late@shop.test"), undefined);
   assert.ok(inviteEmail({ to: "x@shop.test", base: "https://s.test", code: "c", username: "x", hours: 72 }).html.includes("Ella Ashby"));
 });
+
+test("237. Details in business papers are hidden whole: cards, streets, phones, IDs and birth dates", async () => {
+  const { promptSeederFromEnv } = await import("../src/prompt-models.js");
+  for (const [text, ...hidden] of [
+    ["Paid with 3791 2204 4227 118 today.", "3791 2204", " 118"],
+    ["Order: 4809-0601-6423-500", "4809-", "-500"],
+    ["Amex 3714 220466 10093 on file", "3714 ", " 10093"],
+    ["Rent - 964 King Port Apt. 111", "964 ", "King Port", "Apt. 111"],
+    ["Send it to 71486 Tyler Cliffs, Apt. 2059 today", "71486", "Tyler", "Apt. 2059"],
+    ["Staff reside at 9 Russell burgs, Port Darren", "9 Russell"],
+    ["Enjoy 20% off at 5 Rhodes skyway", "5 Rhodes"],
+    ["231 Joel Grange, St. Ives", "231 Joel"],
+    ["Support is at (0151)4960798 and 07732715028.", "0151", "4960798", "07732715028"],
+    ["Ask at (03)90036823 about it", "90036823"],
+    ["or call 1-916-487-6783", "1-916", "6783"],
+    ["**Contact:** 271 250 4833", "271 250", " 4833"],
+    ["Please contact us at 47755319.", "47755319"],
+    ["The SSN, 'ZZ 68 40 73 T', was found", "ZZ 68", "68 40"],
+    ["License plate 53-948137-12 was seen", "53-", "-12"],
+    ["Test Report ID: 850182250680587.", "850182250680587"],
+    ["2005.06.23, 18:36:42, -53.966265, -128.035843", "53.966265", "128.035843"],
+    ["Two people, born on 1931-10-05 and 1936-02-27, applied", "1931-10-05", "1936-02-27"],
+    ["a date of birth listed as 1981-07-13", "81-07-13"],
+    ['<column name="date_of_birth">1947-11-24</column>', "1947-11-24"]
+  ] as string[][]) {
+    const st = new SwaparangState({ salt: "papers" });
+    const { cloaked } = await encodeText(text, st);
+    for (const v of hidden) assert.ok(!cloaked.includes(v), `${v} left in: ${cloaked}`);
+    if (!/\bbirth|born/.test(text.replace(/_/g, " "))) assert.equal(decodeText(cloaked, st).restored, text); // a birth date comes back as its year
+  }
+  for (const text of [
+    "We visited 3 National Parks, Utah and 12 Golden Gates.",
+    "It opens 250 Linux ports, then closes them.",
+    "Contact us at 10.30 on 2026 07 14",
+    "The review was held on 2026-01-05 and 2026-02-05.",
+    "Pick 2 Garden Paths or 4 River Views",
+    "Rows 1200 1300 1400 are empty"
+  ]) assert.equal((await encodeText(text, new SwaparangState({ salt: "papers" }))).cloaked, text);
+
+  // a name model that takes the label for a name must not swap it, nor cost the number its label
+  for (const [label, value] of [["Swift BIC", "DAFYUSXQ216"], ["Medical Record Number", "MED94501131"], ["Health Plan Beneficiary Number", "HPBN-74725242"]]) {
+    const text = `On file: ${label} ${value} for the claim.`;
+    const st = new SwaparangState({ salt: "papers" });
+    await promptSeederFromEnv({}, { textDetector: async () => [{ text: label, label: "PERSON" }], rules: null })!([text], st);
+    const { cloaked } = await encodeText(text, st);
+    assert.ok(cloaked.includes(label) && !cloaked.includes(value), cloaked);
+    assert.equal(decodeText(cloaked, st).restored, text);
+  }
+  const st = new SwaparangState({ salt: "papers" });
+  const text = "**Date of Births**: 2015-06-17 and 1926-08-09 are kept.";
+  await promptSeederFromEnv({}, { textDetector: async () => [{ text: "Births", label: "PERSON" }], rules: null })!([text], st);
+  assert.equal((await encodeText(text, st)).cloaked, "**Date of Births**: Born 2015 and Born 1926 are kept.");
+  // nor may it claim a piece of a password, which would leave the rest readable
+  for (const [text, piece] of [["Example of a compliant password: river_230@K!wTmBxPs7", "wTmBxPs7"], ["Reset the password for Priya; the temporary one is Rk4!maple-Dawn.", "maple-Dawn"]]) {
+    const s = new SwaparangState({ salt: "papers" });
+    await promptSeederFromEnv({}, { textDetector: async () => [{ text: piece, label: "PERSON" }], rules: null })!([text], s);
+    const { cloaked } = await encodeText(text, s);
+    assert.ok(cloaked.includes("[SUPPRESSED]") && !/K!|Rk4/.test(cloaked), cloaked);
+  }
+});

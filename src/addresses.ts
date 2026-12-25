@@ -17,6 +17,10 @@ const ORD = String.raw`\d{1,3}(?:st|nd|rd|th|ST|ND|RD|TH)`;
 /** kinds of street that are rarely anything else */
 const withCapitals = (words: string) => `${words}|${words.toUpperCase()}`;
 const STREET = withCapitals("Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Boulevard|Blvd|Terrace|Crescent|Cres|Highway|Hwy|Parkway|Pkwy|Mews|Grove|Gardens|Marg|Nagar|Colony|Layout|Gali|Salai|Chowk|Vihar|Enclave|Sarani|Bagh|Kunj|Residency|Esplanade|Quay|Embankment");
+/** through roads: with a number and a name in front they are nothing else, in small letters too */
+const THROUGH = "[Tt]urnpike|[Tt]rafficway|[Ss]travenue|[Tt]hroughway|[Tt]hruway|[Ss]kyway|[Mm]otorway|[Ee]xpressway|[Ff]reeway|[Cc]auseway|[Bb]ypass|[Vv]iaduct";
+/** the other street endings the US and UK post offices list: words for much else, so placedLikeAddress has to agree */
+const ENDING = "alley|annex|arcade|bayou|beach|bend|bluffs?|bottom|branch|bridge|brooks?|burgs?|camp|canyon|cape|cliffs?|commons?|corners?|course|coves?|creek|crest|croft|crossing|crossroads?|curve|dale|divide|drove|estates?|falls?|ferry|fields?|flats?|fords?|forest|forges?|forks?|fort|garden|garth|gate|gateway|glens?|grange|greens?|groves|harbou?rs?|haven|heights|hills|hollow|inlet|islands?|isle|junctions?|keys?|knolls?|lakes?|landing|lights?|locks?|lodge|loop|manors?|meadows?|mills?|mission|mount|mountains?|neck|orchard|oval|overpass|parks?|pass|passage|path|pike|pines?|plains?|plaza|points?|ports?|prairie|ranch|rapids?|ridges?|river|route|shoals?|shores?|slope|springs?|spurs?|station|strand|stream|summit|trace|track|trails|tunnel|underpass|unions?|valleys?|views|villages?|ville|vista|walks|wells?|wharf|wynd";
 /** kinds that are also ordinary words: only with a capital, and not after NOT_STREET */
 const STREET_WORD = withCapitals("Approach|Drive|Dr|Court|Ct|Place|Pl|Square|Sq|Close|Way|Circle|Cir|Trail|Hill|Walk|Row|Rise|Cross|Main|View");
 const NOT_STREET = "Google|Hard|USB|Flash|Shared|Disk|Tape|Thumb|Supreme|High|District|Federal|Market|Auto|Milky|One|Two|Half|First|Second|Third|Red|Blue|Green|Inner|Street|Grid|List|Table|Tree|Page|Web|Admin|New|The|A|An|In|On|To|Of";
@@ -34,6 +38,8 @@ const ANCHORS: Array<{ rx: RegExp; ok?: (m: RegExpExecArray, text: string) => bo
   // 14 Lake View Road, 310 W 72nd Street, 90 Feet Road
   { rx: rx(`${START}#?${NUMBER},?[ \\t]{1,3}${DIRECTION}(?:(?:${CAP}|${ORD})[ \\t]{1,3}){1,4}?(?:${STREET})(?![\\p{L}\\p{N}])${NOT_AFTER}\\.?`), ok: notYearOrRank },
   { rx: rx(`${START}#?${NUMBER},?[ \\t]{1,3}${DIRECTION}(?:(?:${CAP}|${ORD})[ \\t]{1,3}){0,3}(?!(?:${NOT_STREET})[ \\t])(?:${CAP}|${ORD})[ \\t]{1,3}(?:${STREET_WORD})(?![\\p{L}\\p{N}])\\.?`), ok: (m, t) => notYearOrRank(m, t) && endsLikeAddress(m, t) },
+  { rx: rx(`${START}#?${NUMBER},?[ \\t]{1,3}${DIRECTION}(?:${CAP}[ \\t]{1,3}){1,3}?(?:${THROUGH})(?![\\p{L}\\p{N}])`), ok: notYearOrRank },
+  { rx: rx(`${START}#?${NUMBER}[ \\t]{1,3}${DIRECTION}(?!(?:${NOT_STREET})[ \\t])(?:${CAP}[ \\t]{1,3}){1,2}?(?:${ENDING.split("|").map((w) => `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`).join("|")})(?![\\p{L}\\p{N}])`), ok: (m, t) => notYearOrRank(m, t) && placedLikeAddress(m, t) },
   // 27, 4th Cross / #114, 2nd Main
   { rx: rx(`(?<![\\p{L}\\p{N}_$€£₹@/\\\\.-])#?${NUMBER},[ \\t]{0,3}${ORD}[ \\t]{1,3}(?:Cross|Main|Avenue|Street|Block|Phase|Stage|Floor)(?:[ \\t]{1,3}(?:Road|Rd))?(?![\\p{L}\\p{N}])`) },
   // Flat 302, Plot No. 56, H.No. 5-9-22/1 - with a building or an area after it
@@ -72,6 +78,14 @@ function notYearOrRank(m: RegExpExecArray, text: string): boolean {
 /** "12 Kingfisher Close," but not "4 Market Close adjustments": an ordinary word must end the phrase */
 function endsLikeAddress(m: RegExpExecArray, text: string): boolean {
   return /^(?:\s*(?:$|[,;:.!?)"'|\r\n<])|\s+(?:in|near|by|on|and|is|was|has|opposite|behind|before|after|today|tomorrow|this|last|next)\b)/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 16));
+}
+
+/** "71486 Tyler Cliffs, Apt. 9", "231 Joel Grange, St. Ives", "residing at 9 Russell Burgs"; not "3 National Parks, Utah" */
+function placedLikeAddress(m: RegExpExecArray, text: string): boolean {
+  const after = text.slice(m.index + m[0].length, m.index + m[0].length + 40);
+  if (FOLLOW_UNIT.test(after)) return true;
+  if (/\b(?:address(?:es)?|resid(?:es?|ing|ence)|located|liv(?:es?|ing)|visit us|deliver(?:y|ies|ed)?|pick-?up|offices?)\b[^.\n\d]{0,24}(?:\b(?:at|to|is)|:)[\s*"]*$/i.test(text.slice(Math.max(0, m.index - 60), m.index))) return true;
+  return /^#?\d{3}/.test(m[0].replace("/", "")) && /\p{Lu}\p{L}*$/u.test(m[0]) && /^,[ \t]{1,3}\p{Lu}\p{Ll}/u.test(after);
 }
 
 /** A labelled line: some words, a number, no web address, e-mail or code */
