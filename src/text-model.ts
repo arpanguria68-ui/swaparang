@@ -258,7 +258,7 @@ function usable(span: string, outside: string, numbers: string[], state: Swapara
  */
 function withoutWholes(text: string): { outside: string; numbers: string[] } {
   let outside = text.replace(EMAIL_IN_TEXT, (m) => " ".repeat(m.length));
-  const hits = detectRegexHits(text).filter((h) => h.confidence >= 0.85 && /\d/.test(h.match) && !["Url", "Email", "Secret"].includes(h.concept));
+  const hits = detectRegexHits(text).filter((h) => h.confidence >= 0.85 && /\d/.test(h.match) && !["Url", "Email"].includes(h.concept));
   const parts: string[] = [];
   let at = 0;
   for (const h of hits) {

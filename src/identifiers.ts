@@ -429,6 +429,9 @@ const LON = String.raw`[-+]?(?:1[0-7]\d|0?\d{1,2}|180)\.\d{2,}(?!\d|\.\d)`;
 const [LAT4, LON4] = [LAT, LON].map((x) => x.replace("{2,}", "{4,}"));
 const COOKIE = /(?<![\w.$-])[\w.$-]{2,60}=([\w.%~+/:|-]{6,})/dg;
 const WHOLE_DATE = new RegExp(`^${DATE_RX}$`, "i");
+/** "born on", "date of birth listed as", "date_of_birth">", and the second date in "born on 1990-01-02 and 1991-03-04" */
+const BIRTH = new RegExp(String.raw`(?:\bdobs?|d\.o\.b\.?|dates?[\s_]of[\s_]births?|birth[\s_]*dates?|born(?:\s+on)?|geb\.?|geboren)(?:\s+(?:dates?|such|as|is|are|was|were|listed|recorded|given|incorrectly)){0,5}\W{0,6}(?:${DATE_RX}(?:\s*,\s*|\s*,?\s+(?:and|or)\s+)){0,3}$`, "i");
+const CONTACT_AT = /\b(?:call|dial|ring|contact|reach|text)(?:\s+(?:us|me|him|her|them|on|at|by|phone|number|is)\b){0,4}\W{0,6}$/i;
 const isRationCard = (m: string) => /^(?:\D*\d){7,16}\D*$/.test(m) && !WHOLE_DATE.test(m);
 
 export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
@@ -442,13 +445,17 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "US_NPI", regex: /\b[12]\d{9}\b/g, confidence: 0.96, context: /(?:\b(?:MD|DO|NP|PA-?C?|RN|DDS|DVM|PharmD)|M\.D\.|D\.O\.)\W{1,3}$/ },
   { concept: "US_DEA", regex: /\b[ABFGMPRX][A-Z9]\d{7}\b/g, confidence: 0.93, validator: deaOk },
   { concept: "US_ROUTING", regex: /\b\d{9}\b/g, confidence: 0.96, validator: abaOk, context: kw("routing|aba|rtn|transit") },
-  { concept: "Phone", regex: /(?:\+1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[.-])\d{3}[.-]\d{4}\b/g, confidence: 0.9 },
+  { concept: "Phone", regex: /(?:\+1[\s.-]?|(?<![\w.-])1(?:[.-]| (?=\()))?(?:\(\d{3}\)\s?|\b\d{3}[.-])\d{3}[.-]\d{4}\b/g, confidence: 0.9 },
   // ten digits run together: "call her on 6505550142"
   { concept: "Phone", regex: /(?<![\w.+-])[2-9]\d{2}[2-9]\d{6}(?![\w-]|\.\d)/g, confidence: 0.92, context: /\b(?:call|text|ring|dial|reach|sms|whatsapp)\b[^.\d\n]{0,25}$/i },
   { concept: "Phone", regex: /\+(?!91)[1-9]\d{0,2}(?:[\s.-]?(?:\(\d{1,5}\)|\d{1,5})){2,6}(?!\d)/g, confidence: 0.9, validator: (m) => { const n = D(m).length; return n >= 8 && n <= 15; } },
   { concept: "Phone", regex: /(?<![\w+])\+?\d[\d\s().-]{6,18}\d\b/g, confidence: 0.95, context: kw("fax|tel|tele|telephone|landline|phone|mobile|cell"), validator: (m) => { const n = D(m).length; return n >= 7 && n <= 15; } },
   // a landline with its area code, as written in India, the UK and most of Europe: 011-23456789, 0120 4567890, (020) 7946 0018
   { concept: "Phone", regex: /(?<![\w.,/+-])(?:\((?=0\d{2,4}\)))?0(?:\d{2}\)?[ -]\d{4}[ -]?\d{4}|\d{3}\)?[ -]\d{3}[ -]?\d{4}|\d{4}\)?[ -]\d{6})(?![\w-]|[.,/]\d)/g, confidence: 0.9 },
+  // the area code in brackets: (0151)4960798, (03) 9003 6823
+  { concept: "Phone", regex: /(?<![\w.,/+-])\(0\d{1,4}\) ?\d{3,4}[ -]?\d{3,5}(?![\w-]|[.,/]\d)/g, confidence: 0.9, validator: (m) => { const n = D(m).length; return n >= 9 && n <= 11; } },
+  // any grouping, straight after words that announce a number: "Contact: 271 250 4833", "contact us at 47755319"
+  { concept: "Phone", regex: /(?<![\w+.])\d(?:[ .-]?\d){7,12}(?![\w-]|[.,/:]\d)/g, confidence: 0.92, context: CONTACT_AT, validator: (m) => notYears(m) && !/^(?:\d{4}[ .-]\d{1,2}[ .-]\d{1,2}|\d{1,2}[ .-]\d{1,2}[ .-]\d{4})(?!\d)/.test(m) && !/^\d{1,2}\.\d{2}\b/.test(m) },
   { concept: "Postcode", regex: /\b\d{5}-\d{4}\b/g, confidence: 0.82 },
   { concept: "Postcode", regex: /\b\d{5}\b/g, confidence: 0.9, context: /(?:\b[Zz][Ii][Pp](?:\s*[Cc]ode)?\W{0,4}|[A-Za-z._],\s*(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\s+)$/ },
   // HIPAA identifiers that need a keyword
@@ -471,6 +478,8 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "GeoLocation", regex: new RegExp(`${LAT}\\s*(?:°\\s*[NS]?|[NS])\\s*[,;/]?\\s*${LON}(?:\\s*(?:°\\s*[EW]?|[EW])\\b)?`, "g"), confidence: 0.96 },
   { concept: "GeoLocation", regex: new RegExp(`${LAT}(?:\\s*[,;/]\\s*|\\s+)${LON}`, "g"), confidence: 0.96, context: /\b(?:co-?ordinates?|geo-?\s?locations?|gps|lat(?:itude)?\W{1,3}(?:lon|lng|long|longitude)|location|geofenc\w+|map pin)\b[^\n\d]{0,24}$/i },
   { concept: "GeoLocation", regex: new RegExp(`(?<![\\d.][,;]\\s?)${LAT4}\\s?,\\s?${LON4}(?!\\s?[,;]\\s?[-+]?\\d)`, "g"), confidence: 0.94 },
+  // after the time in a log line: "18:36:42, -53.966265, -128.035843"
+  { concept: "GeoLocation", regex: new RegExp(`(?<=:\\d\\d[,;]\\s?)${LAT4}\\s?,\\s?${LON4}`, "g"), confidence: 0.94 },
   { concept: "GeoLocation", regex: /[-+]?\d{1,3}\.\d{3,}(?!\d|\.\d)/g, confidence: 0.96, context: /\b(?:lat|latitude|lon|lng|longitude)\b["'\]]?\s*[:=]?\s*["'(]?$/i },
   // a cookie: its value, not its name or "Path=/; Secure". After the word, or by the names that sessions and trackers use
   { concept: "OnlineId", regex: COOKIE, group: 1, confidence: 0.96, context: /\bcookies?\b[^\n]{0,44}=$/i, validator: (m) => /\d/.test(m) },
@@ -480,7 +489,7 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "BIC", regex: /\b[A-Z]{6}[A-Z2-9][A-NP-Z0-9](?:[A-Z0-9]{3})?\b/g, confidence: 0.94, context: kw("swift|bic") },
   { concept: "CardSecurityCode", regex: /\b\d{3,4}\b/g, confidence: 0.97, context: kw("cvv2?|cvc2?|security code|card code") },
   { concept: "CardExpiry", regex: /\b(?:0[1-9]|1[0-2])\s?\/\s?(?:\d{2}|20\d{2})\b/g, confidence: 0.95, context: /(?:exp(?:iry|iration|ires)?|valid\s*(?:thru|through|until))\W{0,8}(?:date\W{0,3})?$/i },
-  { concept: "DateOfBirth", regex: new RegExp(DATE_RX, "gi"), confidence: 0.97, context: /(?:\bdob|d\.o\.b\.?|date of birth|birth\s*date|born(?:\s+on)?|geb\.?|geboren)\W{0,6}$/i },
+  { concept: "DateOfBirth", regex: new RegExp(DATE_RX, "gi"), confidence: 0.97, context: BIRTH },
   { concept: "ClinicalDate", regex: new RegExp(DATE_RX, "gi"), confidence: 0.96, context: /(?:admi(?:tted|ssion|t)(?:\s*date)?(?:\s+on)?|discharged?(?:\s*date)?(?:\s+on)?|date of (?:service|death|visit)|\bdos|deceased(?:\s+on)?|died(?:\s+on)?|expired(?:\s+on)?|seen(?:\s+on)?|visit(?:ed)?(?:\s+on)?)\W{0,6}$/i, near: /\b(?:patients?|hospitals?|clinics?|clinical|doctors?|diagnos\w+|medical|wards?|OPD|IPD|surgery|surgical|symptoms?|treated|treatment|nurses?|MRN|UHID|DOB|health)\b/i },
   // HIPAA Safe Harbor profile: every full date in free text is generalised to the year
   { concept: "ClinicalDate", regex: new RegExp(DATE_RX, "gi"), confidence: 0.6, profiles: ["HIPAA"] },
@@ -491,6 +500,8 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "OnlineId", regex: /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g, confidence: 0.95, context: kw("cookie|session|visitor|tracking|device|anonymous|client") },
   // UK
   { concept: "UK_NINO", regex: /\b(?!BG|GB|NK|KN|TN|NT|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b/g, confidence: 0.95 },
+  // the same shape with letters that are never issued: test data and mistakes are still somebody's number to the reader
+  { concept: "NationalId", regex: /\b(?!ID|NO|PO|IN|OF|TO|AT|ON|IS|OR|BY|AS)[A-Z]{2} ?(?:\d{6}|\d{2} \d{2} \d{2}) ?[A-Z]\b/g, confidence: 0.9 },
   { concept: "UK_NHS", regex: /\b\d{3}[\s-]?\d{3}[\s-]?\d{4}\b/g, confidence: 0.97, validator: nhsOk, context: kw("nhs|chi") },
   { concept: "Postcode", regex: /\b(?:[A-PR-UWYZ][A-HK-Y]?\d[A-Z\d]?|GIR)\s?\d[ABD-HJLNP-UW-Z]{2}\b/g, confidence: 0.85 },
   // EU

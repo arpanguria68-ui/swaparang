@@ -140,6 +140,8 @@ export const SECRET_PATTERNS: PatternSpec[] = [
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`(?<![\\w-])pwd?(?![\\w-])[ \\t]{0,3}(?:(?:is|was|now)[ \\t]{1,3}){0,2}[?:=–-]?[ \\t]{0,3}["'\`]?(${MIXED})`, "dgi") },
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`\\b(?:login|password|passcode|passphrase|pwd?)\\b[^\\r\\n.:]{0,40}?\\b(?:it['’]?s|it is|is)[ \\t]{1,3}now[ \\t:]{1,3}["'\`]?(${MIXED})`, "dgi") },
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`\\b(?:log|sign)[ -]?in[ \\t]{1,3}as[ \\t]{1,3}[\\w.@+-]{2,40}[ \\t]{1,3}(?:with|using)[ \\t]{1,3}(?!\\d-|\\dfa\\b)["'\`]?(${MIXED})`, "dgi") },
+  // "reset the password for priya; the temporary one is ..."
+  { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: new RegExp(`\\bpassword\\b[^\\r\\n]{0,80}?\\bone(?:[ \\t]{1,3}(?:is|was)|:)[ \\t]{1,3}["'\`]?(${MIXED})`, "dgi") },
   // Hindi, where the value may be in Devanagari too
   { concept: "Secret", baseConfidence: 0.955, group: 1, real: looksLikeSecret, regex: /(?<!\p{L})पासवर्ड[ \t]{0,3}(?:(?:अब|है)[ \t]{1,3}){0,2}[:=–-]?[ \t]{0,3}((?=[^\s"',;]*[\p{L}])(?=[^\s"',;]*[\d!#$%^&*?+=~@_])[^\s"',;<>।]{5,})/dgu },
   // a one-time code or a card PIN, before or after its name. "PIN code 560001" is a place
@@ -226,6 +228,12 @@ const PATTERNS: PatternSpec[] = [
     real: notYears
   },
   {
+    // the ways a 15-digit card is printed, whatever its check digit says: twelve of its digits would pass for an Aadhaar number
+    concept: "CardNumber",
+    regex: /(?<![\w-]|\d{4} )\d{4}([ -])(?:\d{4}\1\d{4}\1\d{3}|\d{6}\1\d{5})(?![\w-])/g,
+    baseConfidence: 0.92
+  },
+  {
     concept: "Aadhaar",
     regex: /\b[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}\b/g,
     baseConfidence: 0.88,
@@ -263,9 +271,15 @@ const PATTERNS: PatternSpec[] = [
     // a long number of its own with no label (an account, a reference): nobody writes amounts like this.
     // Not a timestamp in milliseconds (2020-2035), which logs and tool output are full of.
     concept: "RecordId",
-    regex: /(?<![\w.,])\d{11,18}(?![\w.,])/g, // not part of a code or hex id (chatcmpl-9f3e...)
+    regex: /(?<![\w.,])\d{11,18}(?!\w|[.,]\d)/g, // not part of a code or hex id (chatcmpl-9f3e...)
     baseConfidence: 0.8,
     real: (m: string) => !(m.length === 13 && Number(m) >= 1577836800000 && Number(m) < 2051222400000)
+  },
+  {
+    // a code around six digits ("53-948137-12"), whole: the pattern below would take only its middle
+    concept: "RecordId",
+    regex: /(?<![\w./+-])[A-Z0-9]{1,6}-\d{6}-[A-Z0-9]{1,6}(?![\w-])/g,
+    baseConfidence: 0.8
   },
   {
     concept: "Postcode",

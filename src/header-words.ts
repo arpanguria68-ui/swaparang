@@ -111,9 +111,9 @@ export function isFieldName(value: string, text = "", found: ReadonlySet<string>
 const LABEL_WORDS = new Set(
   ("aadhaar aadhar uidai vid pan gstin gst ifsc micr upi vpa voter epic passport driving driver driver's dl vehicle registration plate ration blood landline whatsapp " +
     "bank savings current policy insurance customer client employee staff member patient student folio loan debit credit tax pf uan esic abha health emergency alternate " +
-    "permanent present postal residential office home work father mother husband wife spouse guardian nominee maiden birth issue expiry").split(" ")
+    "permanent present postal residential office home work medical record plan beneficiary swift bic iban social security national routing sort serial device imei employer identification father mother husband wife spouse guardian nominee maiden birth issue expiry").split(" ")
 );
-const LABEL_END = /^(?:no|nos|num|number|id|ids|code|card|licen[cs]e|plate|address|group|name|date)$/;
+const LABEL_END = /^(?:no|nos|num|number|id|ids|code|card|licen[cs]e|plate|address|group|name|date|bic|iban)$/;
 
 /**
  * "Voter ID" or "Driving Licence Number" in a sentence ("update the Voter ID to ..."): what a number is called. It ends
@@ -122,7 +122,7 @@ const LABEL_END = /^(?:no|nos|num|number|id|ids|code|card|licen[cs]e|plate|addre
 export function isLabelPhrase(value: string): boolean {
   const ws = value.trim().toLowerCase().replace(/[’']s(?![\p{L}])/gu, "").split(/[\s/-]+/).map((w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")).filter(Boolean);
   if (!ws.length || ws.length > 5 || /\d/.test(value)) return false;
-  if (ws.length === 1) return ws[0] === "landline";
+  if (ws.length === 1) return /^(?:landline|births?)$/.test(ws[0]);
   return LABEL_END.test(ws[ws.length - 1]) && ws.every((w) => LABEL_WORDS.has(w) || LABEL_END.test(w) || ["of", "and", "mobile", "phone", "email", "e-mail", "mail", "contact", "account", "pin", "zip", "full", "first", "last", "middle"].includes(w));
 }
 
