@@ -415,6 +415,20 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--a
 .auth-card h2 { margin: 6px 0 0; font-size: 24px; }
 .auth-card .subtitle { margin: 0 0 8px; }
 .auth-card .btn { margin-top: 12px; justify-content: center; }
+.acct-who { display: grid; margin: 4px 0 16px; color: var(--muted); overflow-wrap: anywhere; }
+.acct-who b { font-size: 20px; font-weight: 600; color: var(--text); }
+.acct-row { margin-top: 8px; padding: 4px 20px; border-radius: 22px; background: var(--bg); }
+.acct-row[open] { padding-bottom: 18px; }
+.acct-row > summary { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 500; cursor: pointer; list-style: none; }
+.acct-row > summary::-webkit-details-marker { display: none; }
+.acct-row > summary > span { margin-left: auto; font-weight: 400; color: var(--muted); }
+.acct-row > summary::after { content: ""; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.acct-row[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.acct-out { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; padding-block: 14px; }
+.acct-out > div { flex: 1 1 320px; min-width: 0; }
+.view .acct-row .btn:not(.primary) { background: var(--accent-soft); }
+.acct-out b { font-weight: 500; }
+.acct-out p { margin: 2px 0 0; }
 .ts-scan { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .ts-scan > div { flex: 1 1 240px; min-width: 0; }
 #tsQr { width: 220px; height: 220px; background: #fff; border-radius: var(--radius-sm); flex: none; } /* white in both themes: cameras need dark on light */

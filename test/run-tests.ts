@@ -5919,11 +5919,14 @@ test("107. A lone first or last name comes back as written, and 'Green Line' is 
   const full = a.state.vault.getByReal("PersonName", "Priya Sharma")!.fake;
   assert.ok(a.cloaked.includes(`${full.split(" ")[0]} spoke`), a.cloaked);
 
-  // two stand-ins with the same first name: the full one is used, so nobody is mistaken for the other
+  // two stand-ins with the same first name: the full one is used, so nobody is mistaken for the other. Its middle
+  // letter tells it from the full name, so that "Priya" comes back as "Priya"
   const shared = new SwaparangState({ salt: "shared" });
   shared.vault.put("Priya Sharma", "Kiara Reddy", "PersonName", "replace");
   shared.vault.put("Meera Iyer", "Kiara Joshi", "PersonName", "replace");
-  assert.equal((await roundTrip("Priya Sharma met Meera Iyer. Priya left.", shared)).cloaked, "Kiara Reddy met Kiara Joshi. Kiara Reddy left.");
+  const two = await roundTrip("Priya Sharma met Meera Iyer. Priya left.", shared);
+  assert.equal(two.cloaked, "Kiara Reddy met Kiara Joshi. Kiara B Reddy left.");
+  assert.equal(two.back, "Priya Sharma met Meera Iyer. Priya left.");
 
   // later stand-ins don't reuse a word that now means Priya
   const word = full.split(" ")[0];
@@ -11576,4 +11579,129 @@ test("233. American text: owners, towns, states, ZIP codes, plain phone numbers 
   assert.match(generateFakeForConcept("Passport", "s", { realValue: "M1234567", identitySeed: "x" }), /^[A-Z]\d{7}$/);
   const us = resolvePools({ first: ["Aarav"], last: ["Sharma"], streets: ["MG Road"], companies: ["Northstar"], cities: ["Jaipur"] }, { SWAPARANG_FAKE_LOCALES: "us" });
   assert.ok(us.first.length * us.last.length > 1500 && !us.first.includes("Aarav") && !us.cities.includes("Jaipur"));
+});
+
+test("234. A value written several ways in one text comes back each time as it was written there", async () => {
+  const { textModelSeeder } = await import("../src/text-model.js");
+  const found: Record<string, string> = { "coverage-gap": "PERSON", "Kevin Whaley": "PERSON", "regional vice-president": "PERSON", "- Logistics Section": "COMPANY", don: "COMPANY", "+1-309-555-0207)": "PHONE" };
+  const seed = textModelSeeder(async (t) => Object.entries(found).filter(([v]) => t.includes(v)).map(([text, label]) => ({ text, label })));
+  for (const text of [
+    "The coverage-gap session. Coverage Gap Working Session. COVERAGE GAP today.",
+    "Kevin Whaley leads. Kevin's call is at ten. KEVIN agreed, and KEVIN WHALEY signed.",
+    "David Okafor, Regional Vice President of Sales, and the regional vice-president's team.",
+    "**Logistics Section Chief**: plans.\n - Logistics Section Chief: fax",
+    "The do's and don'ts. Don't alter it, and don't stretch it.",
+    "Sam (sam.ng@cat.com, +1-309-555-0207) or +1-309-555-0207\nRequested by: Sam",
+    "Call (020) 7946 0958 (or 020 7946 0958)."
+  ]) {
+    const st = new SwaparangState({ salt: "forms" });
+    await seed([text], st);
+    const { cloaked } = await encodeText(text, st);
+    assert.ok(!/coverage.gap|whaley|kevin|vice.president|logistics|555-0207/i.test(cloaked), cloaked);
+    assert.equal(decodeText(cloaked, st).restored, text);
+  }
+  // forgetting a value forgets its other spellings
+  const st = new SwaparangState({ salt: "forms" });
+  await seed(["The coverage-gap session. Coverage Gap Working Session."], st);
+  await encodeText("The coverage-gap session. Coverage Gap Working Session.", st);
+  st.vault.forget("coverage-gap");
+  assert.ok(!st.vault.allRecords().some((r) => /coverage/i.test(r.real)));
+});
+
+test("235. Map coordinates and website cookies are hidden and come back; statistics, versions and settings are left alone", async () => {
+  for (const [text, ...hidden] of [
+    ["Meet at 36.1234 N, 115.2345 W tonight.", "36.1234", "115.2345"],
+    ["Meet at 40.7128° N, 74.0060° W.", "40.7128", "74.0060"],
+    ["The coordinate (34.1721, -82.9556).", "34.1721", "82.9556"],
+    ["Our coordinate 60.4231 26.7654 in all mail", "60.4231", "26.7654"],
+    ["| 2026-01-02 | 36.77826,-119.41793 | jo |", "36.77826", "119.41793"],
+    ['{"lat": 42.3601, "lng": -71.0589}', "42.3601", "71.0589"],
+    ["Latitude: 42.3601, Longitude: -71.0589", "42.3601", "71.0589"],
+    ["The http cookie user_id=qw8xp7z2b5; Path=/; HttpOnly", "qw8xp7z2b5"],
+    ["Set-Cookie: PHPSESSID=9f8e7d6c5b4a; Path=/; Secure", "9f8e7d6c5b4a"],
+    ["curl -b user_session=jf4k9l2m7p5r3q8w1 https://shop.example/cart", "jf4k9l2m7p5r3q8w1"],
+    ["sent _ga=GA1.2.872345629.1689739507 to us", "872345629"],
+    ["Katherine Selby, MD (1275409863)", "1275409863"]
+  ] as string[][]) {
+    const st = new SwaparangState({ salt: "geo" });
+    const { cloaked } = await encodeText(text, st);
+    for (const v of hidden) assert.ok(!cloaked.includes(v), `${v} left in: ${cloaked}`);
+    assert.equal(decodeText(cloaked, st).restored, text);
+  }
+  for (const text of [
+    "Scores: 0.8123, 0.9345, 0.7211, 0.6612",
+    "The rate went from 3.25, 4.10 to 5.75.",
+    "Set session=enabled and track=release-notes in the config",
+    "Node 20.11.1, npm 10.2.4"
+  ]) assert.equal((await encodeText(text, new SwaparangState({ salt: "geo" }))).cloaked, text);
+});
+
+test("236. forgot password: one emailed link, the same answer for everyone, and sign out everywhere", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { UserStore } = await import("../src/auth.js");
+  const { inviteEmail } = await import("../src/email.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-reset-"));
+  const usersPath = path.join(dir, "u.json");
+  const seed = new UserStore(usersPath);
+  seed.create({ username: "boss", password: "local-test-only-1", role: "admin" });
+  seed.acceptInvite(seed.invite("mira@shop.test").code, "local-test-only-2");
+  seed.invite("unused@shop.test");
+  const sent: Array<{ to: string; subject: string; text: string; html?: string }> = [];
+  process.env.SWAPARANG_PUBLIC_URL = "https://swaparang.test";
+  let srv: http.Server | undefined;
+  try {
+    const { app } = createApp({ auth: "on", salt: "t", usersPath, gatewayPath: null, guardrailsPath: null, rulesPath: path.join(dir, "r.md"), mcpHttp: false, guest: false, oidc: null, ssoProviders: [], sendEmail: async (m) => void sent.push(m) });
+    srv = await new Promise<http.Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+    const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const post = (url: string, body: unknown, cookie = "") => fetch(base + url, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const me = async (cookie: string) => ((await (await fetch(`${base}/api/auth/me`, { headers: { cookie } })).json()) as { user: { email?: string; signedIn: number } | null }).user;
+    const signIn = async (password: string) => { const r = await post("/api/auth/login", { username: "mira", password }); return r.ok ? (r.headers.get("set-cookie") ?? "").split(";")[0] : r.status; };
+    const settle = () => new Promise((r) => setTimeout(r, 50));
+
+    const first = (await signIn("local-test-only-2")) as string;
+    assert.deepEqual([(await me(first))!.email, (await me(first))!.signedIn], ["mira@shop.test", 1]);
+    const answers: string[] = [];
+    for (const email of ["Mira@shop.test", "nobody@shop.test", "unused@shop.test", "mira@shop.test"]) answers.push(await (await post("/api/auth/forgot", { email })).text());
+    await settle();
+    assert.equal(new Set(answers).size, 1, "the answer never tells who has an account");
+    assert.deepEqual(sent.map((m) => m.to), ["mira@shop.test"], "one email, not a second one within five minutes");
+    assert.equal((await post("/api/auth/forgot", { email: "not an address" })).status, 400);
+    const code = /\/forgot#(\S+)/.exec(sent[0].text)![1];
+    assert.ok(!fs.readFileSync(usersPath, "utf8").includes(code), "only the code's hash is kept");
+    assert.ok(!JSON.stringify(new UserStore(usersPath).list()).includes("reset"), "and it isn't listed");
+    assert.ok(sent[0].html!.includes(`https://swaparang.test/forgot#${code}`));
+
+    assert.equal((await post("/api/auth/reset", { code: "wrong", password: "local-test-only-3" })).status, 400);
+    assert.equal((await post("/api/auth/reset", { password: "local-test-only-3" })).status, 400, "no code is no way in");
+    assert.equal((await post("/api/auth/reset", { code, password: "short" })).status, 400);
+    const done = await post("/api/auth/reset", { code, password: "local-test-only-3" });
+    assert.deepEqual([done.status, done.headers.get("set-cookie")], [200, null], "the link signs nobody in, so a second step still counts");
+    assert.equal(await me(first), null, "signed out everywhere");
+    assert.equal((await post("/api/auth/reset", { code, password: "local-test-only-4" })).status, 400, "once");
+    assert.equal(await signIn("local-test-only-2"), 401);
+
+    const a = (await signIn("local-test-only-3")) as string;
+    const b = (await signIn("local-test-only-3")) as string;
+    assert.equal((await me(a))!.signedIn, 2);
+    assert.equal((await post("/api/auth/logout-all", {})).status, 401);
+    assert.equal((await post("/api/auth/logout-all", {}, a)).status, 200);
+    assert.deepEqual([await me(a), await me(b)], [null, null]);
+    assert.equal((await fetch(`${base}/forgot`)).status, 200);
+  } finally {
+    delete process.env.SWAPARANG_PUBLIC_URL;
+    await new Promise((r) => (srv ? srv.close(r) : r(0)));
+  }
+
+  // an admin's password isn't reset by email, and a link runs out
+  const store = new UserStore();
+  store.acceptInvite(store.invite("late@shop.test").code, "local-test-only-5");
+  const user = store.findByName("late")!;
+  const late = store.startReset("late@shop.test")!;
+  user.reset!.expires = Date.now() - 1;
+  assert.throws(() => store.finishReset(late.code, "local-test-only-6"), /expired/);
+  user.role = "admin";
+  assert.equal(store.startReset("late@shop.test"), undefined);
+  assert.ok(inviteEmail({ to: "x@shop.test", base: "https://s.test", code: "c", username: "x", hours: 72 }).html.includes("Ella Ashby"));
 });

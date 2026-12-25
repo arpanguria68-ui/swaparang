@@ -34,6 +34,8 @@ export interface User {
   notifyEmail?: string;
   /** an invite not yet used: the code's hash and when it stops working */
   invite?: { hash: string; expires: number };
+  /** a "forgot password" link not yet used: the code's hash and when it stops working */
+  reset?: { hash: string; expires: number };
   /** the password was set by an admin: the person picks their own before anything else works */
   mustChangePassword?: boolean;
   /** second step at sign-in: the authenticator secret (encrypted), the last code's time step, hashes of unused recovery codes */
@@ -54,10 +56,11 @@ export interface SessionUser {
   recoveryLeft?: number;
 }
 
-export type PublicUser = Omit<User, "passwordHash" | "twoStep" | "invite" | "notifyEmail">;
+export type PublicUser = Omit<User, "passwordHash" | "twoStep" | "invite" | "reset" | "notifyEmail">;
 
 export const INVITE_HOURS = 72;
-const inviteHash = (code: string) => crypto.createHash("sha256").update(code).digest("hex");
+export const RESET_MINUTES = 60;
+const codeHash = (code: string) => crypto.createHash("sha256").update(code).digest("hex");
 
 const SCRYPT_KEYLEN = 32;
 const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 };
@@ -116,7 +119,7 @@ export class UserStore {
   }
 
   list(): Array<Omit<PublicUser, "oidc"> & { sso?: { email?: string; provider?: string }; twoStep?: boolean }> {
-    return this.users.map(({ passwordHash: _h, oidc, twoStep, invite, notifyEmail: _n, ...u }) => ({ ...u, ...(invite ? { invited: true } : {}), ...(twoStep ? { twoStep: true } : {}), ...(oidc ? { sso: { email: oidc.email, provider: oidc.provider } } : {}) }));
+    return this.users.map(({ passwordHash: _h, oidc, twoStep, invite, reset: _r, notifyEmail: _n, ...u }) => ({ ...u, ...(invite ? { invited: true } : {}), ...(twoStep ? { twoStep: true } : {}), ...(oidc ? { sso: { email: oidc.email, provider: oidc.provider } } : {}) }));
   }
 
   /** an admin sets a person's monthly call limit (0 = none) */
@@ -233,7 +236,7 @@ export class UserStore {
     const known = this.users.find((u) => (u.email ?? u.oidc?.email)?.toLowerCase() === email.toLowerCase());
     if (known && !known.invite) throw new Error("That address already has an account.");
     const code = crypto.randomBytes(32).toString("base64url");
-    const invite = { hash: inviteHash(code), expires: Date.now() + INVITE_HOURS * 3_600_000 };
+    const invite = { hash: codeHash(code), expires: Date.now() + INVITE_HOURS * 3_600_000 };
     if (known) {
       known.invite = invite;
       this.persist();
@@ -252,12 +255,35 @@ export class UserStore {
 
   /** the person sets their password with the emailed code, once */
   acceptInvite(code: unknown, password: unknown): User {
-    const hash = typeof code === "string" ? inviteHash(code) : "";
+    const hash = typeof code === "string" ? codeHash(code) : "";
     const user = this.users.find((u) => u.invite?.hash === hash);
     if (!user || user.disabled || user.invite!.expires < Date.now()) throw new Error("This invite link has expired or was already used. Ask for access again.");
     user.passwordHash = hashPassword(validatePassword(password));
     delete user.invite;
     this.persist();
+    return user;
+  }
+
+  /**
+   * A code for choosing a new password, for the account with this address. Nothing for one without a password of its
+   * own, an unused invite, or an admin (whose password another admin resets); nor again within five minutes.
+   */
+  startReset(email: string): { username: string; email: string; code: string } | undefined {
+    const user = this.users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+    if (!user?.email || user.oidc || user.disabled || user.invite || user.role === "admin") return undefined;
+    if (user.reset && user.reset.expires - Date.now() > (RESET_MINUTES - 5) * 60_000) return undefined;
+    const code = crypto.randomBytes(32).toString("base64url");
+    user.reset = { hash: codeHash(code), expires: Date.now() + RESET_MINUTES * 60_000 };
+    this.persist();
+    return { username: user.username, email: user.email, code };
+  }
+
+  /** the person sets a new password with the emailed code, once; a second step at sign-in stays on */
+  finishReset(code: unknown, password: unknown): User {
+    const hash = typeof code === "string" ? codeHash(code) : "";
+    const user = this.users.find((u) => u.reset?.hash === hash);
+    if (!user || user.disabled || user.oidc || user.role === "admin" || user.reset!.expires < Date.now()) throw new Error("This link has expired or was already used. Ask for a new one.");
+    this.setPassword(user.id, password);
     return user;
   }
 
@@ -291,7 +317,8 @@ export class UserStore {
     user.passwordHash = hashPassword(next);
     // an account that signs in through a provider never types this password, so it can't be held up by it
     user.mustChangePassword = (opts.temporary && !user.oidc) || undefined;
-    delete user.invite; // a password set by other means ends an unused invite link
+    delete user.invite; // a password set by other means ends an unused invite or reset link
+    delete user.reset;
     this.persist();
   }
 
@@ -400,6 +427,12 @@ export class SessionStore {
       }
     }
     if (changed) this.persist();
+  }
+
+  /** browsers signed in to this account now */
+  count(userId: string): number {
+    const now = Date.now();
+    return [...this.sessions.values()].filter((s) => s.userId === userId && s.expires > now).length;
   }
 
   private sweep() {

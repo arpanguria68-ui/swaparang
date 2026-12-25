@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import "./legacy-names.js"; // first: old CLOAK_* settings are adopted before any module reads its own
 import { AccessRequests, cleanEmail } from "./access-requests.js";
-import { inviteEmail, requestNotifier, resendFromEnv, type SendEmail } from "./email.js";
+import { inviteEmail, requestNotifier, resetEmail, resendFromEnv, type SendEmail } from "./email.js";
 import { pathOrLegacy } from "./legacy-names.js";
 import { entryPage, escapeHtml } from "./entry-page.js";
 import { mountLegal } from "./legal.js";
@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BatchJobManager, DatasetStore } from "./batch.js";
-import { LoginThrottle, RequestLimiter, SESSION_COOKIE, SessionStore, UserStore, INVITE_HOURS, clearedSessionCookie, readCookie, sessionCookie, type SessionUser } from "./auth.js";
+import { LoginThrottle, RequestLimiter, SESSION_COOKIE, SessionStore, UserStore, INVITE_HOURS, RESET_MINUTES, clearedSessionCookie, readCookie, sessionCookie, type SessionUser } from "./auth.js";
 import { SwaparangState, hmacKey } from "./cache.js";
 import { openAiColumnClassifier, type ColumnClassifier } from "./column-model.js";
 import { recentAudit } from "./mcp.js";
@@ -708,10 +708,11 @@ export function createApp(opts?: {
       g = guests.create(req.ip ?? "unknown");
       if (g) res.append("Set-Cookie", guestCookie(g.id, req.secure));
     }
+    const account = user && userStore.get(user.id);
     res.json({
       authEnabled: !authOff,
       needsSetup: !authOff && userStore.count() === 0,
-      user: user ?? null,
+      user: user ? { ...user, ...(account ? { email: account.email ?? account.oidc?.email, provider: account.oidc?.provider, signedIn: sessions.count(user.id) } : {}) } : null,
       sso: providers[0] ? { label: providers[0].label } : null,
       providers,
       signup: signup.mode,
@@ -922,6 +923,41 @@ export function createApp(opts?: {
   });
   app.get("/invite", (_req, res) => appPage(res, "invite.html"));
 
+  // Forgot password: a one-time link by email. The answer is the same, and as quick, whether or not the address has
+  // an account, so the form can't be used to find out. The link signs nobody in: a second step is still asked for.
+  const forgotLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, message: { error: "Too many tries. Wait 15 minutes and try again." } });
+  app.post("/api/auth/forgot", forgotLimiter, (req, res) => {
+    const email = cleanEmail(req.body?.email);
+    if (!sendEmail || !inviteBase || authOff) {
+      res.status(404).json({ error: "This server can't send email. Ask your admin for a new password." });
+      return;
+    }
+    if (!email) {
+      res.status(400).json({ error: "That doesn't look like an email address. Check it and try again." });
+      return;
+    }
+    res.json({ ok: true });
+    setImmediate(() => {
+      try {
+        const made = userStore.startReset(email);
+        if (made) sendEmail(resetEmail({ to: made.email, base: inviteBase, code: made.code, username: made.username, minutes: RESET_MINUTES })).catch(() => console.warn("[swaparang] A password reset email was not sent."));
+      } catch (err) {
+        console.warn(`[swaparang] A password reset could not be started: ${(err as Error).message}`);
+      }
+    });
+  });
+  app.post("/api/auth/reset", forgotLimiter, (req, res) => {
+    res.setHeader("cache-control", "no-store");
+    try {
+      const user = userStore.finishReset(req.body?.code, req.body?.password);
+      sessions.revokeUser(user.id);
+      res.json({ ok: true, username: user.username });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+  app.get("/forgot", (_req, res) => appPage(res, "forgot.html"));
+
   app.post("/api/auth/logout", (req, res) => {
     sessions.revoke(readCookie(req.headers.cookie, SESSION_COOKIE));
     res.setHeader("Set-Cookie", clearedSessionCookie());
@@ -1012,6 +1048,13 @@ export function createApp(opts?: {
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
+  });
+
+  // every browser signed in to one's own account, this one too; keys keep working
+  app.post("/api/auth/logout-all", (_req, res) => {
+    sessions.revokeUser(userOf(res).id);
+    res.setHeader("Set-Cookie", clearedSessionCookie());
+    res.json({ ok: true });
   });
 
   // Second step at sign-in, for one's own account. Every change asks for the password again, and once it is

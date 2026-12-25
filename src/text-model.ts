@@ -18,7 +18,7 @@
 import { detectUsTowns } from "./addresses.js";
 import { withoutRequest } from "./names.js";
 import crypto from "node:crypto";
-import { SwaparangState } from "./cache.js";
+import { RESPACED, SwaparangState } from "./cache.js";
 import { isLocalEndpoint } from "./column-model.js";
 import { effectiveHandling } from "./compliance.js";
 import { ontology } from "./context.js";
@@ -230,12 +230,21 @@ export function textModelFromEnv(env = process.env): TextModelConfig | undefined
 
 const STOP = new Set(["i", "me", "you", "we", "he", "she", "they", "it", "user", "customer", "client", "patient", "doctor", "sir", "madam", "team", "manager", "admin", "support", "assistant"]);
 
+/** A finding without the list mark in front of it or a bracket that opens or closes outside it: "- Asha", "+1 309 555 0207)" */
+function bare(span: string): string {
+  const s = span.trim().replace(/^(?:[-–—•*#>]+\s+)+/, "");
+  if (s.endsWith(")") && !s.includes("(")) return s.slice(0, -1).trimEnd();
+  return s.startsWith("(") && !s.includes(")") ? s.slice(1).trimStart() : s;
+}
+
 /** A span worth cloaking: in the text verbatim, not a placeholder or an existing fake, not a common word */
 function usable(span: string, outside: string, numbers: string[], state: SwaparangState): boolean {
   const s = span.trim();
   if (s.length < 3 || s.length > 120) return false;
   if (!/[\p{L}\p{N}]/u.test(s)) return false;
   if (STOP.has(s.toLowerCase())) return false;
+  // only the "don" of "don't"
+  if (!/\s/.test(s) && !outside.replace(/\p{L}+['’]ts?\b/giu, " ").includes(s) && outside.includes(s)) return false;
   if (/__CLK_|\[SUPPRESSED\]|^TOK-/.test(s)) return false;
   if (state.vault.hasFake(s)) return false; // already a stand-in (e.g. a fake echoed back in history)
   // an address with its PIN code in it is one finding; a piece of a number is none
@@ -283,9 +292,6 @@ export class ModelUnavailableError extends Error {
 /** "Hawthorne Avenue", "Calle Mayor": a street without its number */
 const STREET_END = /\b(?:road|rd|street|st|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd|way|terrace|place|highway|marg|nagar|colony|calle|rue|via|rua)\b|(?:stra(?:ß|ss)e|weg|platz|gasse)$/iu;
 
-/** Vault type of a hidden phrase as it stands over a line break or with more than one space */
-export const RESPACED = "Respaced";
-
 export function textModelSeeder(detect: TextDetector, opts?: { required?: boolean; cacheSize?: number; onError?: (e: Error) => void }) {
   const cache = new Map<string, TextSpan[]>();
   const max = opts?.cacheSize ?? 2000;
@@ -316,7 +322,8 @@ export function textModelSeeder(detect: TextDetector, opts?: { required?: boolea
         const { outside, numbers } = spans.length ? withoutWholes(text) : { outside: "", numbers: [] };
         for (const [i, sp] of spans.entries()) {
           if (i % 25 === 24) await breathe();
-          const s = conceptForLabel(sp.label) === "PersonName" && !sp.phrase ? withoutRequest(sp.text.trim()) : sp.text.trim();
+          const found = sp.phrase ? sp.text.trim() : bare(sp.text);
+          const s = conceptForLabel(sp.label) === "PersonName" && !sp.phrase ? withoutRequest(found) : found;
           if (!usable(s, outside, numbers, state)) continue;
           // "Palo Alto, CA 94301": the rules hide the town and the ZIP code and leave the state
           if (!sp.phrase && /^(?:[^,\d]+,\s+)?[A-Z]{2}\s+\d{5}(?:-\d{4})?\.?$/.test(s) && detectUsTowns(text).length) continue;

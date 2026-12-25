@@ -312,6 +312,14 @@ const C = (c: Omit<IdentifierConcept, "coherenceGroup" | "tier" | "handling"> & 
   ...c
 });
 
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Another place on the map, written the same way: a whole part of the same length, as many decimals, the same signs and letters */
+function coordinateFake(r: Rng, real: string): string {
+  return real.replace(/(\d+)([.,])(\d+)/g, (_, whole: string, point: string, part: string) =>
+    `${whole.length > 2 ? 100 + r.int(79) : whole.length === 2 ? 10 + r.int(79) : 1 + r.int(9)}${point}${r.digits(part.length)}`);
+}
+
 export const IDENTIFIER_CONCEPTS: IdentifierConcept[] = [
   // United States
   C({ concept: "US_ITIN", label: "US Individual Taxpayer ID", country: "US", regimes: ["CCPA", "HIPAA"], description: "US ITIN (9XX-7X-XXXX)", aliases: ["itin", "individual taxpayer"], fake: (r) => `9${r.digits(2)}-93-${r.digits(4)}` }),
@@ -327,7 +335,8 @@ export const IDENTIFIER_CONCEPTS: IdentifierConcept[] = [
   C({ concept: "LicenseNumber", label: "Licence / certificate number", country: "INTL", regimes: ["HIPAA", "CCPA", "GDPR", "UK_GDPR", "DPDP"], description: "Driver's licence, professional licence or certificate number", aliases: ["driver license", "drivers license", "driving licence", "license number", "licence number", "dl number", "certificate number", "license no", "licence no"], fake: (r, real) => shapeLike(r, real) }),
   C({ concept: "VIN", label: "Vehicle identification number", country: "INTL", regimes: ["HIPAA", "CCPA", "GDPR", "UK_GDPR"], tier: 3, description: "17-character vehicle identification number", aliases: ["vin", "vin number", "vehicle identification number", "chassis number"], fake: (r) => { const A = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789"; const base = r.letters(17, A); return base.slice(0, 8) + vinCheck(base) + base.slice(9); }, valid: vinOk }),
   C({ concept: "DeviceId", label: "Device identifier", country: "INTL", regimes: ["HIPAA", "GDPR", "UK_GDPR", "CCPA", "PIPL"], tier: 3, coherenceGroup: "none", description: "Device serial, IMEI, MAC address or advertising ID", aliases: ["imei", "mac address", "device id", "serial number", "device serial", "udid", "advertising id", "idfa", "gaid"], fake: (r, real) => /^[0-9A-Fa-f]{2}([:-])/.test(real) ? applyLayout(real, `02${"0".repeat(4)}${r.letters(6, "0123456789ABCDEF")}`) : /^\d{15}$/.test(real) ? (() => { for (;;) { const c = `35${r.digits(13)}`; if (luhnOk(c)) return c; } })() : shapeLike(r, real) }),
-  C({ concept: "OnlineId", label: "Online identifier", country: "INTL", regimes: ["GDPR", "UK_GDPR", "CCPA", "PIPL"], tier: 3, coherenceGroup: "none", description: "Cookie, session, account or tracking identifier (UUIDs)", aliases: ["cookie id", "session id", "tracking id", "visitor id", "anonymous id", "user uuid", "client id"], fake: (r, real) => applyLayout(real, `${r.letters(8, "0123456789abcdef")}0000${r.letters(4, "0123456789abcdef")}8${r.letters(15, "0123456789abcdef")}`.slice(0, real.replace(/[^A-Za-z0-9]/g, "").length)) }),
+  C({ concept: "OnlineId", label: "Online identifier", country: "INTL", regimes: ["GDPR", "UK_GDPR", "CCPA", "PIPL"], tier: 3, coherenceGroup: "none", description: "Cookie, session, account or tracking identifier (UUIDs)", aliases: ["cookie id", "session id", "tracking id", "visitor id", "anonymous id", "user uuid", "client id"], fake: (r, real) => !UUID.test(real) ? shapeLike(r, real) : applyLayout(real, `${r.letters(8, "0123456789abcdef")}0000${r.letters(4, "0123456789abcdef")}8${r.letters(15, "0123456789abcdef")}`.slice(0, real.replace(/[^A-Za-z0-9]/g, "").length)) }),
+  C({ concept: "GeoLocation", label: "Map coordinates", country: "INTL", regimes: ["GDPR", "UK_GDPR", "CCPA", "DPDP"], tier: 3, coherenceGroup: "none", description: "Latitude and longitude of a place", aliases: ["coordinates", "gps", "gps coordinates", "gps location", "geolocation", "latitude", "longitude", "lat long"], fake: coordinateFake }),
   C({ concept: "CryptoWallet", label: "Crypto wallet address", country: "INTL", regimes: ["GDPR", "CCPA", "DPDP"], tier: 3, coherenceGroup: "financial", description: "Bitcoin / Ethereum wallet address", aliases: ["wallet address", "btc address", "eth address", "crypto address"], fake: (r, real) => real.startsWith("0x") ? `0x${r.letters(40, "0123456789abcdef")}` : `bc1q${r.letters(Math.max(26, real.length - 4), "023456789acdefghjklmnpqrstuvwxyz")}` }),
   C({ concept: "BIC", label: "SWIFT / BIC code", country: "INTL", regimes: ["GDPR", "PCI_DSS"], tier: 2, coherenceGroup: "financial", description: "Bank identifier code", aliases: ["swift code", "bic code", "swift bic", "bic swift"], fake: (r, real) => `SYNX${real.slice(4, 6) || "XX"}${r.letters(2)}${real.length > 8 ? r.letters(3) : ""}` }),
   C({ concept: "CardSecurityCode", label: "Card security code (CVV)", country: "INTL", regimes: ["PCI_DSS"], tier: 4, handling: "suppress", coherenceGroup: "financial", description: "Card verification value (never stored)", aliases: ["cvv", "cvc", "cvv2", "card security code", "security code"] }),
@@ -415,6 +424,10 @@ const RTO = "an|ap|ar|as|br|cg|ch|dd|dl|dn|ga|gj|hp|hr|jh|jk|ka|kl|la|ld|mh|ml|m
 const PIN_CITY = "agra|ahmedabad|amritsar|aurangabad|bengaluru|bangalore|bhopal|bhubaneswar|chandigarh|chennai|coimbatore|delhi|faridabad|ghaziabad|goa|gurgaon|gurugram|guwahati|hyderabad|indore|jaipur|jodhpur|kanpur|kochi|kolkata|kozhikode|lucknow|ludhiana|madurai|mangaluru|mumbai|mysuru|mysore|nagpur|nashik|navi mumbai|noida|patna|pune|raipur|rajkot|ranchi|secunderabad|surat|thane|thiruvananthapuram|vadodara|varanasi|vijayawada|visakhapatnam";
 /** Every state writes its own ("4821670359", "02/G/0735221", "RJ 482167035921"), so the words beside it have to say what it is */
 const RATION_CARD = String.raw`\b(?:(?!(?:IS|WAS|TO|AS|FROM|OR|NO|ID|AND|FOR|HAS) )[A-Z]{1,4}[ \/\-]?|[a-z]{1,4}[\/\-]?|(?!as|or)(?:${RTO}) )?\d{2,16}(?:[ \/\-](?:[A-Za-z]{1,2}[ \/\-])?\d{2,12}){0,4}[A-Za-z]?\b`;
+const LAT = String.raw`(?<![\d.\w])[-+]?(?:[0-8]?\d|90)\.\d{2,}`;
+const LON = String.raw`[-+]?(?:1[0-7]\d|0?\d{1,2}|180)\.\d{2,}(?!\d|\.\d)`;
+const [LAT4, LON4] = [LAT, LON].map((x) => x.replace("{2,}", "{4,}"));
+const COOKIE = /(?<![\w.$-])[\w.$-]{2,60}=([\w.%~+/:|-]{6,})/dg;
 const WHOLE_DATE = new RegExp(`^${DATE_RX}$`, "i");
 const isRationCard = (m: string) => /^(?:\D*\d){7,16}\D*$/.test(m) && !WHOLE_DATE.test(m);
 
@@ -426,15 +439,16 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "US_EIN", regex: /\b\d{2}-?\d{7}\b/g, confidence: 0.96, context: kw("ein|fein|employer id(?:entification)?|federal tax id|tax id") },
   { concept: "US_MBI", regex: /\b[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d-?[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d-?[AC-HJKMNP-RT-Y]{2}\d{2}\b/g, confidence: 0.95 },
   { concept: "US_NPI", regex: /\b\d{10}\b/g, confidence: 0.96, validator: npiOk, context: kw("npi|provider") },
+  { concept: "US_NPI", regex: /\b[12]\d{9}\b/g, confidence: 0.96, context: /(?:\b(?:MD|DO|NP|PA-?C?|RN|DDS|DVM|PharmD)|M\.D\.|D\.O\.)\W{1,3}$/ },
   { concept: "US_DEA", regex: /\b[ABFGMPRX][A-Z9]\d{7}\b/g, confidence: 0.93, validator: deaOk },
   { concept: "US_ROUTING", regex: /\b\d{9}\b/g, confidence: 0.96, validator: abaOk, context: kw("routing|aba|rtn|transit") },
   { concept: "Phone", regex: /(?:\+1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[.-])\d{3}[.-]\d{4}\b/g, confidence: 0.9 },
   // ten digits run together: "call her on 6505550142"
   { concept: "Phone", regex: /(?<![\w.+-])[2-9]\d{2}[2-9]\d{6}(?![\w-]|\.\d)/g, confidence: 0.92, context: /\b(?:call|text|ring|dial|reach|sms|whatsapp)\b[^.\d\n]{0,25}$/i },
-  { concept: "Phone", regex: /\+(?!91)[1-9]\d{0,2}(?:[\s.-]?\(?\d{1,5}\)?){2,6}(?!\d)/g, confidence: 0.9, validator: (m) => { const n = D(m).length; return n >= 8 && n <= 15; } },
+  { concept: "Phone", regex: /\+(?!91)[1-9]\d{0,2}(?:[\s.-]?(?:\(\d{1,5}\)|\d{1,5})){2,6}(?!\d)/g, confidence: 0.9, validator: (m) => { const n = D(m).length; return n >= 8 && n <= 15; } },
   { concept: "Phone", regex: /(?<![\w+])\+?\d[\d\s().-]{6,18}\d\b/g, confidence: 0.95, context: kw("fax|tel|tele|telephone|landline|phone|mobile|cell"), validator: (m) => { const n = D(m).length; return n >= 7 && n <= 15; } },
   // a landline with its area code, as written in India, the UK and most of Europe: 011-23456789, 0120 4567890, (020) 7946 0018
-  { concept: "Phone", regex: /(?<![\w.,/+-])\(?0(?:\d{2}\)?[ -]\d{4}[ -]?\d{4}|\d{3}\)?[ -]\d{3}[ -]?\d{4}|\d{4}\)?[ -]\d{6})(?![\w-]|[.,/]\d)/g, confidence: 0.9 },
+  { concept: "Phone", regex: /(?<![\w.,/+-])(?:\((?=0\d{2,4}\)))?0(?:\d{2}\)?[ -]\d{4}[ -]?\d{4}|\d{3}\)?[ -]\d{3}[ -]?\d{4}|\d{4}\)?[ -]\d{6})(?![\w-]|[.,/]\d)/g, confidence: 0.9 },
   { concept: "Postcode", regex: /\b\d{5}-\d{4}\b/g, confidence: 0.82 },
   { concept: "Postcode", regex: /\b\d{5}\b/g, confidence: 0.9, context: /(?:\b[Zz][Ii][Pp](?:\s*[Cc]ode)?\W{0,4}|[A-Za-z._],\s*(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\s+)$/ },
   // HIPAA identifiers that need a keyword
@@ -453,6 +467,14 @@ export const IDENTIFIER_PATTERNS: IdentifierPattern[] = [
   { concept: "DeviceId", regex: /\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, confidence: 0.93 },
   { concept: "DeviceId", regex: new RegExp(`\\b${NUMERIC_ID}\\b`, "gi"), confidence: 0.93, context: kw("serial|device|udid|idfa|gaid") },
   { concept: "IpAddress", regex: /(?<![\w:])(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{1,4}){0,6}(?![\w:])|(?<![\w:])::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4}(?![\w:])/g, confidence: 0.92, validator: (m) => net.isIPv6(m) && m.includes(":") && /[0-9a-f]/i.test(m) && !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(m) },
+  // map coordinates: with N/S and E/W or a degree sign, after a word that says so, or a lone pair with four decimals or more
+  { concept: "GeoLocation", regex: new RegExp(`${LAT}\\s*(?:°\\s*[NS]?|[NS])\\s*[,;/]?\\s*${LON}(?:\\s*(?:°\\s*[EW]?|[EW])\\b)?`, "g"), confidence: 0.96 },
+  { concept: "GeoLocation", regex: new RegExp(`${LAT}(?:\\s*[,;/]\\s*|\\s+)${LON}`, "g"), confidence: 0.96, context: /\b(?:co-?ordinates?|geo-?\s?locations?|gps|lat(?:itude)?\W{1,3}(?:lon|lng|long|longitude)|location|geofenc\w+|map pin)\b[^\n\d]{0,24}$/i },
+  { concept: "GeoLocation", regex: new RegExp(`(?<![\\d.][,;]\\s?)${LAT4}\\s?,\\s?${LON4}(?!\\s?[,;]\\s?[-+]?\\d)`, "g"), confidence: 0.94 },
+  { concept: "GeoLocation", regex: /[-+]?\d{1,3}\.\d{3,}(?!\d|\.\d)/g, confidence: 0.96, context: /\b(?:lat|latitude|lon|lng|longitude)\b["'\]]?\s*[:=]?\s*["'(]?$/i },
+  // a cookie: its value, not its name or "Path=/; Secure". After the word, or by the names that sessions and trackers use
+  { concept: "OnlineId", regex: COOKIE, group: 1, confidence: 0.96, context: /\bcookies?\b[^\n]{0,44}=$/i, validator: (m) => /\d/.test(m) },
+  { concept: "OnlineId", regex: new RegExp(String.raw`(?<![\w.$-])(?:[\w.-]*(?:session|csrf|xsrf|track|visitor)[\w.-]*|sid|connect\.sid|_g(?:a|id|cl_\w+)(?:_\w+)?|__?utm[a-z]|_fb[pc])=([\w.%~+/:|-]{8,})`, "dgi"), group: 1, confidence: 0.95, validator: (m) => /\d/.test(m) && !/^\w+\.\w+$/.test(m) },
   { concept: "CryptoWallet", regex: /\b0x[a-fA-F0-9]{40}\b/g, confidence: 0.95 },
   { concept: "CryptoWallet", regex: /\bbc1[ac-hj-np-z02-9]{25,59}\b/g, confidence: 0.95 },
   { concept: "BIC", regex: /\b[A-Z]{6}[A-Z2-9][A-NP-Z0-9](?:[A-Z0-9]{3})?\b/g, confidence: 0.94, context: kw("swift|bic") },

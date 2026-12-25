@@ -1018,43 +1018,16 @@
 
       <section class="view" data-view="account" data-title="Settings" data-sub="Accounts, your sign-in, and this server.">
         <div class="narrow">
-          <div class="card" id="accountCard" hidden>
-            <div class="card-head">
-              <h2>Users &amp; password</h2>
-              <span id="usersPersistBadge" class="badge muted"></span>
-            </div>
-            <div id="usersAdmin" hidden>
-              <div class="subtitle">Admins manage users and the organisation guardrails. Users can add their own rules on top, never switch organisation rules off.</div>
-              <div id="accessRequests" hidden></div>
-              <div id="userList"></div>
-              <details class="guard-add as-btn" id="addUserBox">
-                <summary>Add user</summary>
-                <div class="grid-2">
-                  <div>
-                    <label class="field-label" for="newUserName">Username</label>
-                    <input id="newUserName" maxlength="32" autocomplete="off" placeholder="e.g. priya" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="newUserRole">Role</label>
-                    <select id="newUserRole">
-                      <option value="user">User: adds own rules</option>
-                      <option value="admin">Admin: manages everything</option>
-                    </select>
-                  </div>
-                </div>
-                <label class="field-label" for="newUserPass">Temporary password (at least 10 characters)</label>
-                <input id="newUserPass" type="password" maxlength="200" autocomplete="new-password" />
-                <div class="btn-row"><button id="newUserBtn" class="btn small primary">Add user</button></div>
-              </details>
-              <div id="userStatus" class="guard-status" role="status"></div>
-            </div>
-            <details class="guard-add">
-              <summary>Change my password</summary>
+          <div class="card" id="myAccount" hidden>
+            <h2>My account</h2>
+            <p class="acct-who"><b id="acctName"></b><span id="acctInfo"></span></p>
+            <details class="acct-row" id="pwBox">
+              <summary>Password<span>Change</span></summary>
               <label class="field-label" for="pwCurrent">Current password</label>
               <input id="pwCurrent" type="password" maxlength="200" autocomplete="current-password" />
               <div class="grid-2">
                 <div>
-                  <label class="field-label" for="pwNew">New password</label>
+                  <label class="field-label" for="pwNew">New password (at least 10 characters)</label>
                   <input id="pwNew" type="password" maxlength="200" autocomplete="new-password" />
                 </div>
                 <div>
@@ -1065,8 +1038,8 @@
               <div class="btn-row"><button id="pwChangeBtn" class="btn small primary">Change password</button></div>
               <div id="pwStatus" class="guard-status" role="status"></div>
             </details>
-            <details class="guard-add" id="twoStepBox" hidden>
-              <summary>Second step at sign-in: <span id="twoStepState">off</span></summary>
+            <details class="acct-row" id="twoStepBox" hidden>
+              <summary>Second step at sign-in<span id="twoStepState">Off</span></summary>
               <p class="subtitle" id="twoStepInfo"></p>
               <form id="twoStepForm">
                 <div class="grid-2">
@@ -1105,6 +1078,41 @@
               </div>
               <div id="tsStatus" class="guard-status" role="status"></div>
             </details>
+            <div class="acct-row acct-out">
+              <div><b id="acctBrowsers"></b><p class="subtitle">Lost a device, or used a shared computer? Sign out everywhere. Your apps' keys keep working.</p></div>
+              <button id="logoutAllBtn" class="btn small">Sign out everywhere</button>
+            </div>
+          </div>
+          <div class="card" id="accountCard" hidden>
+            <div class="card-head">
+              <h2>People</h2>
+              <span id="usersPersistBadge" class="badge muted"></span>
+            </div>
+            <div id="usersAdmin" hidden>
+              <div class="subtitle">Admins manage users and the organisation guardrails. Users can add their own rules on top, never switch organisation rules off.</div>
+              <div id="accessRequests" hidden></div>
+              <div id="userList"></div>
+              <details class="guard-add as-btn" id="addUserBox">
+                <summary>Add user</summary>
+                <div class="grid-2">
+                  <div>
+                    <label class="field-label" for="newUserName">Username</label>
+                    <input id="newUserName" maxlength="32" autocomplete="off" placeholder="e.g. priya" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="newUserRole">Role</label>
+                    <select id="newUserRole">
+                      <option value="user">User: adds own rules</option>
+                      <option value="admin">Admin: manages everything</option>
+                    </select>
+                  </div>
+                </div>
+                <label class="field-label" for="newUserPass">Temporary password (at least 10 characters)</label>
+                <input id="newUserPass" type="password" maxlength="200" autocomplete="new-password" />
+                <div class="btn-row"><button id="newUserBtn" class="btn small primary">Add user</button></div>
+              </details>
+              <div id="userStatus" class="guard-status" role="status"></div>
+            </div>
           </div>
           <div class="card" id="serverCard">
             <h3>Status</h3>
@@ -1141,6 +1149,7 @@
       <div class="entry-field" id="authCodeWrap" hidden><label for="authCode">Code from your authenticator app, or a recovery code</label><input id="authCode" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" /></div>
       <p id="authError" class="entry-err" role="alert"></p>
       <button id="authSubmit" class="entry-btn" type="submit">Sign in</button>
+      <a id="authForgot" class="entry-small" href="/forgot">Forgot your password?</a>
       <button id="authSignOut" class="entry-btn quiet" type="button" hidden>Sign out</button>
       <button id="authGuestBack" class="entry-btn quiet" type="button" hidden>Keep trying as a guest</button>
     </form>

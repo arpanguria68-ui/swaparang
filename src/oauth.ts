@@ -209,6 +209,7 @@ ${buttons ? `<div class="entry-sso"><div>${buttons}</div><p>or with a Swaparang 
 <form id="f"><div class="entry-field"><label for="u">Username</label><input id="u" autocomplete="username" required></div><div class="entry-field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
 <div id="cw" class="entry-field" hidden><label for="c">Code from your authenticator app, or a recovery code</label><input id="c" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40"></div>
 <p class="entry-err" id="e" role="alert"></p><button class="entry-btn" type="submit">Sign in</button></form>
+<a id="authForgot" class="entry-small" href="/forgot" target="_blank" rel="noopener">Forgot your password?</a>
 <script src="/oauth-login.js"></script>`));
       return;
     }
