@@ -544,6 +544,8 @@ export const GUARD_MARKER_RX = /\[(?:REDACTED|REMOVED)\b[^\]\n]{0,160}\]/g;
 
 export interface ModelTextCheck {
   finding?: GuardFinding;
+  /** the part of the text the finding is about */
+  part?: string;
   /** replacement for the whole text when the rule redacts */
   text?: string;
   block: boolean;
@@ -584,6 +586,7 @@ export async function modelCheckText(
       if (v.score < (rule.threshold ?? 0.7)) continue;
       return {
         finding: { ...base, action: rule.action, preview: `${v.technique} · ${v.model}`, score: v.score, signals: [v.technique] },
+        part,
         text: rule.action === "redact" ? MODEL_REMOVED : undefined,
         block: rule.action === "block",
         ms

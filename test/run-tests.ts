@@ -11292,7 +11292,7 @@ test("227. Saved memory through both gateways: poisoned notes are removed before
 });
 
 test("228. The attack-check service answers in place of the chat model, a named chat model is still used, and a bad answer is an error", async () => {
-  const { classifyInjectionWithLmStudio, guardModelStatus, GUARD_SERVICE_MODEL } = await import("../src/guard-model.js");
+  const { classifyInjectionWithLmStudio, explainAttack, guardModelStatus, GUARD_SERVICE_MODEL } = await import("../src/guard-model.js");
   const real = globalThis.fetch;
   const before = process.env.SWAPARANG_GUARD_URL;
   process.env.SWAPARANG_GUARD_URL = "http://guard.test:8091/";
@@ -11311,6 +11311,13 @@ test("228. The attack-check service answers in place of the chat model, a named 
     assert.equal((await classifyInjectionWithLmStudio("t228 one", { model: "chat-x" })).score, 0.4);
     for (answer of [{ score: 7 }, { score: null }, {}]) await assert.rejects(classifyInjectionWithLmStudio(`t228 ${JSON.stringify(answer)}`), /invalid score/);
     assert.deepEqual((await guardModelStatus()).service, { name: GUARD_SERVICE_MODEL, ready: true });
+    // the service only scores, so the chat model says why; no answer from it is no reason, never an error
+    globalThis.fetch = (async () => Response.json({ choices: [{ message: { content: '{"reason":" It asks the AI to\\n drop its rules. "}' } }] })) as unknown as typeof fetch;
+    assert.equal(await explainAttack("t228 why"), "It asks the AI to drop its rules.");
+    globalThis.fetch = (async () => new Response("no", { status: 503 })) as unknown as typeof fetch;
+    assert.equal(await explainAttack("t228 why"), undefined);
+    delete process.env.SWAPARANG_GUARD_URL;
+    assert.equal(await explainAttack("t228 why"), undefined);
   } finally {
     globalThis.fetch = real;
     if (before === undefined) delete process.env.SWAPARANG_GUARD_URL;

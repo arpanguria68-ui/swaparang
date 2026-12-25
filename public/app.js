@@ -1531,7 +1531,7 @@ function modelChecksNote(checks) {
       if (c.skipped) return `${escapeHtml(c.ruleName)}: skipped (${escapeHtml(c.skipped)})`;
       const err = c.errors || c.error ? ` · ${statusChip("warning", "model unavailable")} ${escapeHtml(c.lastError || c.error || "")}` : "";
       const counts = c.checked !== undefined ? `checked ${c.checked}, flagged ${c.flagged}${c.unchecked ? `, ${c.unchecked} not checked` : ""}` : c.score !== undefined ? `score ${c.score}` : "not flagged";
-      return `${escapeHtml(c.ruleName)} (${escapeHtml(c.model)}): ${counts}, ${c.ms} ms${err}`;
+      return `${escapeHtml(c.ruleName)} (${escapeHtml(c.model)}): ${counts}, ${c.ms} ms${err}${c.reason ? `<br>Why: ${escapeHtml(c.reason)}` : ""}`;
     })
     .map((line) => `<div class="guard-model-note">${line}</div>`)
     .join("");
@@ -1775,6 +1775,7 @@ document.getElementById("guardResetBtn")?.addEventListener("click", async () => 
 
 document.getElementById("guardTestBtn")?.addEventListener("click", async () => {
   const out = document.getElementById("guardTestResult");
+  out.innerHTML = `<div class="guard-model-note" role="status">Checking…</div>`; // the model checks can take seconds
   const res = await fetch("/api/guardrails/test", {
     method: "POST",
     headers: { "content-type": "application/json" },
